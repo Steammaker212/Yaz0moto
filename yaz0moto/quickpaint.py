@@ -90,10 +90,15 @@ FILL_DOWN_LIMIT = 32  # how far the ground under a slope is extended to reach ot
 
 # What goes under a new slope (above it, for a ceiling slope)
 SLOPE_FILL_NONE = 0    # nothing: just the slope object, at the angle drawn
-SLOPE_FILL_STEPS = 1   # ground under its steps, inside the slope's box
-SLOPE_FILL_GROUND = 2  # that, and on down until it meets other ground
-SLOPE_FILL_NAMES = {SLOPE_FILL_NONE: 'Nothing (just the slope)', SLOPE_FILL_STEPS: 'Ground under its steps',
-                    SLOPE_FILL_GROUND: 'Ground down to the ground below'}
+SLOPE_FILL_STEPS = 1   # ground under its steps, with a flat bottom edge a row under the slope
+SLOPE_FILL_GROUND = 2  # ground under it on down until it meets other ground
+SLOPE_FILL_MATCH = 3   # a slope going the same way underneath (above, on a ceiling): a band of even thickness
+SLOPE_FILLS = (SLOPE_FILL_NONE, SLOPE_FILL_STEPS, SLOPE_FILL_GROUND, SLOPE_FILL_MATCH)
+SLOPE_FILL_NAMES = {SLOPE_FILL_NONE: 'Nothing (just the slope)', SLOPE_FILL_STEPS: 'Ground under it, flat bottom',
+                    SLOPE_FILL_GROUND: 'Ground down to the ground below',
+                    SLOPE_FILL_MATCH: 'Matching slope underneath (even thickness)'}
+SLOPE_FILL_SHORT = {SLOPE_FILL_NONE: 'None', SLOPE_FILL_STEPS: 'Flat', SLOPE_FILL_GROUND: 'Down',
+                    SLOPE_FILL_MATCH: 'Match'}
 
 
 # ------------------------------------------------------------------------------- terrain rules
@@ -300,6 +305,13 @@ def slope_segment(roles, get_def, start, target, steepness=0, ceiling=False):
     return (left[0], y, w, rise + sub_h, key), end
 
 
+def _orientation(start, target, ceiling):
+    """The slope orientation (see SLOPE_ORIENTATIONS) of a line from start to target."""
+    dx, dy = target[0] - start[0], target[1] - start[1]
+    rising = (dx > 0) != (dy > 0)
+    return ('ceilUp' if rising else 'ceilDown') if ceiling else ('floorUp' if rising else 'floorDown')
+
+
 def slope_rect(roles, get_def, start, end, steepness=0, ceiling=False):
     """The slope object (x, y, w, h, key) for a line from start to end (see slope_segment), or None."""
     segment = slope_segment(roles, get_def, start, end, steepness, ceiling)
@@ -318,6 +330,8 @@ class TerrainPlanner:
     height); roles: the preset's {part: (tileset, object)}; get_def((tileset, object)) gives
     an object's definition (to recognise slopes and the tiles they draw).
     """
+
+    matchExtra = 0  # SLOPE_FILL_MATCH: rows of ground between the two slopes, beyond the fewest that fit
 
     def __init__(self, objects, roles, get_def=None):
         self.roles = {role: tuple(value) for role, value in roles.items() if value}
@@ -433,6 +447,9 @@ class TerrainPlanner:
         """The ground to put under a slope's steps (over them, on a ceiling) for this fill setting."""
         if fill not in (SLOPE_FILL_STEPS, SLOPE_FILL_GROUND):
             return set()
+        # The ground goes a row past the slope's lowest step (its highest, on a ceiling), so the
+        # bottom edge runs under every step, the last one too, instead of stopping a step short
+        # and leaving the slope's end hanging over a corner
         x, y, w, h, key = rect
         cells = self.slopeCells(x, y, w, h, key)
         support = set()
@@ -441,15 +458,55 @@ class TerrainPlanner:
             if not rows:
                 continue
             if ceiling:
-                column = list(range(y, min(rows)))
+                column = list(range(y - 1, min(rows)))
                 if fill == SLOPE_FILL_GROUND:
-                    column += self._reach(cx, y - 1, -1)
+                    column += self._reach(cx, y - 2, -1)
             else:
-                column = list(range(max(rows) + 1, y + h))
+                column = list(range(max(rows) + 1, y + h + 1))
                 if fill == SLOPE_FILL_GROUND:
-                    column += self._reach(cx, y + h, 1)
-            support |= {(cx, cy) for cy in column}
+                    column += self._reach(cx, y + h + 1, 1)
+            support |= {(cx, cy) for cy in column if cy >= 0}
         return support
+
+    def _matchBand(self, pieces, ceiling, extra=0):
+        """
+        For SLOPE_FILL_MATCH: under each slope of the line (over it, on a ceiling), a slope of the
+        same angle going the same way, as close as they fit plus `extra` rows, and the ground
+        between them. pieces: [(start corner, end corner, slope rect)]. Returns (slope rects,
+        ground tiles, thickness) or None if the preset has no slope for the other side.
+        """
+        def attempt(t):
+            off = -t if ceiling else t
+            rects, ground = [], set()
+            for begin, end, rect in pieces:
+                kind = slope_kind(self.get_def(rect[4]))[0]
+                shifted = (end[0], end[1] + off)
+                segment = slope_segment(self.roles, self.get_def, (begin[0], begin[1] + off), shifted, kind, not ceiling)
+                if segment is None or tuple(segment[1]) != shifted:
+                    return None
+                drawn, other = self.slopeCells(*rect), self.slopeCells(*segment[0])
+                if drawn & other:
+                    return False
+                upper, lower = (other, drawn) if ceiling else (drawn, other)
+                for cx in range(rect[0], rect[0] + rect[2]):
+                    top = [cy for (px, cy) in upper if px == cx]
+                    bottom = [cy for (px, cy) in lower if px == cx]
+                    if not top or not bottom or min(bottom) <= max(top):
+                        return False
+                    ground |= {(cx, cy) for cy in range(max(top) + 1, min(bottom))}
+                rects.append(segment[0])
+            return rects, ground
+
+        for t in range(1, 40):
+            result = attempt(t)
+            if result is None:
+                return None
+            if result:
+                wider = attempt(t + extra) if extra else None
+                if wider:
+                    return wider[0], wider[1], t + extra
+                return result[0], result[1], t
+        return None
 
     def flatRows(self, ceiling=False):
         """How thick flat ground between slopes is: as thick as a slope (a step and the ground under it)."""
@@ -460,6 +517,17 @@ class TerrainPlanner:
                 return 1 + slope_shape(definition)[3]
         return 2
 
+    def surfaceAt(self, corner, target=None):
+        """
+        Whether a line drawn from this grid corner (towards target) is a ceiling: there's ground
+        just above it and none just below it. Anything else is a floor.
+        """
+        x, y = corner
+        side = [x] if target is None else ([x] if target[0] > x else [x - 1]) if target[0] != x else [x - 1, x]
+        below = any(self.isFilled((cx, y)) for cx in side)
+        above = any(self.isFilled((cx, y - 1)) for cx in side)
+        return above and not below
+
     def planChain(self, start, targets, steepness=0, ceiling=False, fill=SLOPE_FILL_NONE):
         """
         Plans joined-up slopes, drawn as a line through grid corners: from start to each target
@@ -468,36 +536,75 @@ class TerrainPlanner:
         line is all flat ground). Each piece starts exactly where the one before really ended.
         fill is what goes under the slopes (SLOPE_FILL_*); the terrain they touch is re-tiled.
 
+        ceiling None works it out from the ground at the start (see surfaceAt). A steepness the
+        preset has no slope for (going that way) gives way to the nearest one it has; the ones
+        that did are in self.missingSteepness.
+
         Returns (remove, add, corners): corners are where each piece really ends, start first.
         None if nothing would be placed.
         """
+        self.missingSteepness = set()
+        if ceiling is None:
+            ceiling = self.surfaceAt(tuple(start), tuple(targets[0]) if targets else None)
+        self.ceiling = ceiling
+        self.matchMissing = False
         current, corners, rects, flat = tuple(start), [tuple(start)], [], set()
+        pieces, runs = [], []
         thick = self.flatRows(ceiling)
         for target in targets:
             target = tuple(target)
             begin = current
             segment = None
             if target[1] != current[1]:
-                segment = slope_segment(self.roles, self.get_def, current, target, steepness, ceiling)
+                want = steepness
+                if want and want not in slope_kinds(self.roles, self.get_def, _orientation(current, target, ceiling)):
+                    self.missingSteepness.add(want)
+                    want = 0
+                segment = slope_segment(self.roles, self.get_def, current, target, want, ceiling)
                 if segment is None:
                     continue  # no slope goes that way
-                rect, current = segment
+                rect, end = segment
+                pieces.append((current, end, rect))
+                current = end
                 rects.append(rect)
                 corners.append(current)
             rest = target[0] - current[0]
             if rest and (target[0] - begin[0]) * rest > 0:  # short of the target, the same way: flat ground
                 x0, x1 = sorted((current[0], target[0]))
-                rows = range(current[1] - thick, current[1]) if ceiling else range(current[1], current[1] + thick)
-                flat |= {(x, y) for x in range(x0, x1) for y in rows if x >= 0 and y >= 0}
+                runs.append((x0, x1, current[1]))
                 current = (target[0], current[1])
             if current != corners[-1]:
                 corners.append(current)
-        if not rects and not flat:
+        if not rects and not runs:
             return None
+        band = None
+        if fill == SLOPE_FILL_MATCH:
+            band = self._matchBand(pieces, ceiling, self.matchExtra) if pieces else ([], set(), thick)
+            if band is None:
+                self.matchMissing = True  # no slope for the other side: ground under the steps instead
+                fill = SLOPE_FILL_STEPS
+            else:
+                thick = max(band[2], 1)  # flat parts as thick as the band
+        for x0, x1, y0 in runs:
+            rows = range(y0 - thick, y0) if ceiling else range(y0, y0 + thick)
+            flat |= {(x, y) for x in range(x0, x1) for y in rows if x >= 0 and y >= 0}
         slope_cells, support = set(), set()
+        if band is not None:
+            rects = rects + band[0]
+            support |= band[1]
         for rect in rects:
             slope_cells |= self.slopeCells(*rect)
             support |= self._support(rect, ceiling, fill)
+        if fill == SLOPE_FILL_STEPS:
+            # One flat bottom under the whole line (one flat top over a ceiling), so a hill drawn as
+            # slope, flat top, slope is solid instead of a hollow arch
+            body = support | flat | slope_cells
+            if body:
+                edge = min(c[1] for c in body) if ceiling else max(c[1] for c in body)
+                for cx in {c[0] for c in body}:
+                    rows = [c[1] for c in body if c[0] == cx]
+                    span = range(edge, min(rows)) if ceiling else range(max(rows) + 1, edge + 1)
+                    support |= {(cx, cy) for cy in span if cy >= 0}
         if fill == SLOPE_FILL_GROUND:
             for x in {c[0] for c in flat}:
                 column = [c[1] for c in flat if c[0] == x]
@@ -512,6 +619,8 @@ class TerrainPlanner:
         asks for under it, and the re-tiling of the terrain it touches. Returns (remove, add,
         slope rect) or None.
         """
+        if ceiling is None:
+            ceiling = self.surfaceAt(tuple(start), tuple(end))
         segment = slope_segment(self.roles, self.get_def, start, end, steepness, ceiling)
         if segment is None:
             return None
@@ -958,6 +1067,55 @@ def role_diagram(role, size):
 
 # ------------------------------------------------------------------------------- the panel
 
+class _Choice(QtWidgets.QWidget):
+    """A row of buttons, one of them pressed: a combo box's API (addItem, currentData, findData,
+    setCurrentIndex, currentIndexChanged...) with every choice in view and one click away."""
+
+    currentIndexChanged = QtCore.pyqtSignal(int)
+
+    def __init__(self):
+        super().__init__()
+        self._layout = QtWidgets.QHBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
+        self._group = QtWidgets.QButtonGroup(self)
+        self._group.setExclusive(True)
+        self._data = []
+        self._group.buttonClicked.connect(lambda b: self.currentIndexChanged.emit(self._group.id(b)))
+
+    def addItem(self, text, data, tip=''):
+        button = QtWidgets.QToolButton()
+        button.setText(text)
+        button.setCheckable(True)
+        button.setToolTip(tip)
+        button.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+        self._group.addButton(button, len(self._data))
+        self._layout.addWidget(button)
+        self._data.append(data)
+        if len(self._data) == 1:
+            button.setChecked(True)
+
+    def count(self):
+        return len(self._data)
+
+    def itemText(self, index):
+        return self._group.button(index).text()
+
+    def findData(self, data):
+        return self._data.index(data) if data in self._data else -1
+
+    def currentIndex(self):
+        return max(0, self._group.checkedId())
+
+    def currentData(self):
+        return self._data[self.currentIndex()] if self._data else None
+
+    def setCurrentIndex(self, index):
+        if 0 <= index < len(self._data) and index != self._group.checkedId():
+            self._group.button(index).setChecked(True)
+            self.currentIndexChanged.emit(index)
+
+
 class _RoleButton(QtWidgets.QToolButton):
     def __init__(self, role, panel, size=46):
         super().__init__()
@@ -1133,26 +1291,48 @@ class QuickPaintPanel(QtWidgets.QWidget):
         self.steepness.setCurrentIndex(max(0, self.steepness.findData(setting('QuickPaintSteepness', 0))))
         self.steepness.currentIndexChanged.connect(lambda i: setSetting('QuickPaintSteepness', self.steepness.currentData()))
         options.addRow('Steepness:', self.steepness)
-        self.surface = QtWidgets.QComboBox()
-        self.surface.addItem('Floor (ground below)', False)
-        self.surface.addItem('Ceiling (ground above)', True)
-        self.surface.setCurrentIndex(1 if setting('QuickPaintCeiling', False) else 0)
-        self.surface.currentIndexChanged.connect(lambda i: setSetting('QuickPaintCeiling', bool(self.surface.currentData())))
-        options.addRow('Surface:', self.surface)
+        self.surface = _Choice()
+        self.surface.addItem('Auto', 'auto', 'Automatic: a line that starts just under ground (and not on top of any) '
+                                             'is a ceiling, anything else a floor')
+        self.surface.addItem('Top', 'floor', 'Floor slopes, with their grass on top (ground below them)')
+        self.surface.addItem('Under', 'ceiling', 'Ceiling slopes, the underside of ground (ground above them)')
+        self.surface.setToolTip('C switches between Top and Under')
+        self.surface.setCurrentIndex(max(0, self.surface.findData(setting('QuickPaintSurface', 'auto'))))
+        self.surface.currentIndexChanged.connect(lambda i: setSetting('QuickPaintSurface', self.surface.currentData()))
+        options.addRow('Surface (C):', self.surface)
         slopesLayout.addLayout(options)
-        self.slopeFill = QtWidgets.QComboBox()
-        for fill in (SLOPE_FILL_NONE, SLOPE_FILL_STEPS, SLOPE_FILL_GROUND):
-            self.slopeFill.addItem(SLOPE_FILL_NAMES[fill], fill)
-        self.slopeFill.setToolTip('What is placed under a floor slope (above a ceiling slope): nothing, so you get just '
-                                  'the slope at the angle you drew; ground filling the space under its steps; or that '
-                                  'and on down until it meets other ground (up to %d tiles)' % FILL_DOWN_LIMIT)
+        self.slopeFill = _Choice()
+        tips = {
+            SLOPE_FILL_NONE: 'Nothing under the slope: just the slope, at the angle you drew',
+            SLOPE_FILL_STEPS: 'Ground under the slope with a flat bottom edge a row under its lowest step '
+                              '(a flat top over a ceiling slope)',
+            SLOPE_FILL_GROUND: 'Ground under the slope on down until it meets other ground (up to %d tiles)'
+                               % FILL_DOWN_LIMIT,
+            SLOPE_FILL_MATCH: 'A slope going the same way underneath (over a ceiling slope), so the ground is a band '
+                              'of even thickness that follows the angle',
+        }
+        for fill in SLOPE_FILLS:
+            self.slopeFill.addItem(SLOPE_FILL_SHORT[fill], fill, tips[fill])
+        self.slopeFill.setToolTip('F turns the ground under slopes off and back on')
         try:
             fill = int(setting('QuickPaintSlopeFill', SLOPE_FILL_NONE))
         except (TypeError, ValueError):
             fill = SLOPE_FILL_NONE
         self.slopeFill.setCurrentIndex(max(0, self.slopeFill.findData(fill)))
-        self.slopeFill.currentIndexChanged.connect(lambda i: setSetting('QuickPaintSlopeFill', self.slopeFill.currentData()))
-        options.addRow('Under it:', self.slopeFill)
+        self.slopeFill.currentIndexChanged.connect(self._slopeFillChanged)
+        options.addRow('Under it (F):', self.slopeFill)
+        self.thickness = QtWidgets.QSpinBox()
+        self.thickness.setRange(0, 8)
+        self.thickness.setSuffix(' extra')
+        self.thickness.setToolTip('Rows of ground between the two slopes of a Match band, beyond the fewest that fit')
+        try:
+            self.thickness.setValue(int(setting('QuickPaintMatchExtra', 1)))
+        except (TypeError, ValueError):
+            self.thickness.setValue(1)
+        self.thickness.valueChanged.connect(lambda v: setSetting('QuickPaintMatchExtra', v))
+        options.addRow('Band thickness:', self.thickness)
+        self._thicknessLabel = options.labelForField(self.thickness)
+        self._slopeFillChanged()
         outer.addWidget(slopes)
 
         # Shapes (the Shape mode): terrain kept as an outline of points that stays editable
@@ -1565,8 +1745,48 @@ class QuickPaintPanel(QtWidgets.QWidget):
                 and self.ready(self.pendingMode, quiet=True):
             self.setMode(self.pendingMode)
 
+    def _slopeFillChanged(self, *args):
+        fill = self.slopeFill.currentData()
+        setSetting('QuickPaintSlopeFill', fill)
+        if fill != SLOPE_FILL_NONE:
+            setSetting('QuickPaintLastSlopeFill', fill)
+        match = fill == SLOPE_FILL_MATCH
+        self.thickness.setVisible(match)
+        if getattr(self, '_thicknessLabel', None) is not None:
+            self._thicknessLabel.setVisible(match)
+        _updateGhost(_hoverCorner)
+        view = getattr(globals.mainWindow, 'view', None)
+        if view is not None:
+            view.viewport().update()
+
+    def toggleSurface(self):
+        """C: floor slopes (grass on top) <-> ceiling slopes (underneath)."""
+        current = self.surface.currentData()
+        if current == 'auto':
+            # From Auto, go to the other one of what the last line was
+            current = 'ceiling' if getattr(_ghostPlanner[1] if _ghostPlanner else None, 'ceiling', False) else 'floor'
+        self.surface.setCurrentIndex(self.surface.findData('floor' if current == 'ceiling' else 'ceiling'))
+        self.say('slopes: %s.' % ('ceiling slopes, under the ground' if self.surface.currentData() == 'ceiling'
+                                  else 'floor slopes, grass on top'))
+
+    def toggleFill(self):
+        """F: no ground under slopes <-> the fill used last."""
+        if self.slopeFill.currentData() != SLOPE_FILL_NONE:
+            self.slopeFill.setCurrentIndex(self.slopeFill.findData(SLOPE_FILL_NONE))
+        else:
+            try:
+                last = int(setting('QuickPaintLastSlopeFill', SLOPE_FILL_STEPS))
+            except (TypeError, ValueError):
+                last = SLOPE_FILL_STEPS
+            self.slopeFill.setCurrentIndex(max(0, self.slopeFill.findData(last if last in SLOPE_FILLS else SLOPE_FILL_STEPS)))
+        self.say('under slopes: %s.' % SLOPE_FILL_NAMES[self.slopeFill.currentData()].lower())
+
     def slopeOptions(self):
-        return self.steepness.currentData() or 0, bool(self.surface.currentData()), self.slopeFill.currentData() or 0
+        """(steepness, ceiling: True, False or None to work it out, what goes under it)"""
+        surface = self.surface.currentData()
+        ceiling = None if surface == 'auto' else surface == 'ceiling'
+        TerrainPlanner.matchExtra = self.thickness.value()
+        return self.steepness.currentData() or 0, ceiling, self.slopeFill.currentData() or 0
 
     def setMode(self, mode):
         global _stroke
@@ -2094,7 +2314,11 @@ def _finishSlope(stroke, remove, add):
         _chain.add(stroke.start, before)
         _chain.add(stroke.corners[-1])
         _chain.active = stroke.corners[-1]
-        if stroke.corners[-1] != stroke.last:
+        missing = getattr(stroke.planner, 'missingSteepness', None)
+        if missing:
+            _panel.say('the preset has no %s slope going that way, so the nearest angle it has was used.'
+                       % ' or '.join(_STEEPNESS[k] for k in missing))
+        elif stroke.corners[-1] != stroke.last:
             _panel.say('the line ends at the dot: that\'s as far as the nearest slope angle goes.')
         else:
             _panel.say('')
@@ -2144,6 +2368,8 @@ def drawOverlay(painter, rect):
     if not isActive():
         return
     tile = globals.TileWidth
+    if _panel.mode == MODE_SLOPE:
+        _chain.prune()  # (dots of undone pieces go before anything is drawn from them)
     painter.save()
     try:
         left, top = int(rect.left() // tile) - 1, int(rect.top() // tile) - 1
@@ -2181,14 +2407,15 @@ def drawOverlay(painter, rect):
                 painter.drawLine(QtCore.QPointF(x0 * tile, y0 * tile), QtCore.QPointF(x1 * tile, y1 * tile))
                 if _stroke.corners[-1] != _stroke.start:
                     _drawDot(painter, _stroke.corners[-1], tile, hollow=True)
-        elif slope_mode and _ghost is not None:
+        elif slope_mode and _ghost is not None and _ghost[0] and _ghost[0][0] == _chain.active:
+            # (a ghost made from a dot that has since been undone is left out)
             corners, add, mouse = _ghost
             painter.setOpacity(0.55)
             tiles(add)
             painter.setOpacity(1.0)
             painter.setPen(dashed)
             painter.setBrush(Qt.NoBrush)
-            a = _chain.active
+            a = corners[0]
             painter.drawLine(QtCore.QPointF(a[0] * tile, a[1] * tile), QtCore.QPointF(mouse[0] * tile, mouse[1] * tile))
             if corners[-1] != a:
                 _drawDot(painter, corners[-1], tile, hollow=True)

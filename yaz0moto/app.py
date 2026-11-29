@@ -6589,6 +6589,15 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
             if done:
                 event.accept()
                 return
+        # Quick Paint slopes: C switches floor (grass on top) / ceiling slopes, F turns the ground under them off and on
+        if (quickpaint.isActive() and event.key() in (Qt.Key_C, Qt.Key_F)
+                and not event.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)):
+            if event.key() == Qt.Key_C:
+                quickpaint.panel().toggleSurface()
+            else:
+                quickpaint.panel().toggleFill()
+            event.accept()
+            return
         if event.key() == Qt.Key_Escape:
             if quickpaint.isActive():
                 # A line of slopes being drawn ends first, then painting stops

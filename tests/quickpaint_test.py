@@ -244,8 +244,8 @@ r_remove, r_add, _ = p2.planSlope((5, 10), (10, 5))
 check('a new slope over an old one replaces it',
       any((o.tileset, o.original_type) == (1, 17) for o in r_remove) and r_add[-1][2] == 5)
 floating = qp.TerrainPlanner([], SR, get_def).planSlope((5, 30), (7, 28), fill=qp.SLOPE_FILL_GROUND)
-check('in mid-air the slope gets ground under its steps only (nothing below to reach)',
-      floating is not None and max(r[1] + r[3] - 1 for r in floating[1]) == 30)
+check('in mid-air the slope gets ground under its steps only (nothing below to reach), with a flat bottom a row under it',
+      floating is not None and max(r[1] + r[3] - 1 for r in floating[1]) == 31)
 
 bare = qp.TerrainPlanner([], SR, get_def).planSlope((5, 30), (9, 26))
 check('by default a slope is just the slope object, at the angle drawn (nothing filled under it)',
@@ -260,8 +260,13 @@ check('...also on the ground: the space under its steps stays empty, and the gro
       not ({(7, 9), (8, 8), (8, 9)} & b_under) and {(x, 10) for x in range(0, 16)} - planner.slopeCells(*b_rect) <= b_under
       and b_add[-1] == b_rect)
 ground_fill = qp.TerrainPlanner([], SR, get_def).planSlope((5, 30), (7, 28), fill=qp.SLOPE_FILL_STEPS)
-check('"ground under its steps" fills only inside the slope\'s box',
-      ground_fill is not None and max(r[1] + r[3] - 1 for r in ground_fill[1]) == 30 and len(ground_fill[1]) > 1)
+steps_cells = set()
+for r in ground_fill[1]:
+    if r[4] != (1, 17):
+        steps_cells |= qp.rect_cells(*r[:4])
+check('"ground under its steps" fills under every step, the last one too, down to one flat row under the slope',
+      ground_fill is not None and max(r[1] + r[3] - 1 for r in ground_fill[1]) == 31
+      and {(5, 31), (6, 31)} <= steps_cells and len(ground_fill[1]) > 1)
 
 # Every angle: steep (1:2) slopes, and 45-degree ones made of 2x2 steps (as in towers)
 DEFS2 = dict(DEFS)

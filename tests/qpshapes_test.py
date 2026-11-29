@@ -179,6 +179,128 @@ check('...one it lacks that slope for is reported %s' % sh.unbuilt(hill45, no_do
       [i for i, _ in sh.unbuilt(hill45, no_down, get)] == [2] and 'floor slope going down' in sh.unbuilt_note(hill45, no_down, get))
 check('a flat box has nothing to report', not sh.unbuilt([(0, 0), (4, 0), (4, 4), (0, 4)], no_down, get))
 
+# ---------- a tileset with a slope angle going one way only (a 4:1 floor slope falling to the right)
+DEFS[(1, 60)] = objdef(4, 2, '91' + '003001' * 4 + 'fe84' + '043101' * 4 + 'ff')
+one_way = dict(ROLES, slope4_floorDown=[1, 60])
+check('slope angles are known per direction', sh.oriented_units(one_way, get)['floorDown'] == [(1, 1), (2, 1), (4, 1)]
+      and sh.oriented_units(one_way, get)['floorUp'] == [(1, 1), (2, 1)])
+hill4 = [(0, 10), (8, 8), (12, 8), (20, 10), (20, 14), (0, 14)]  # 4:1 up on the left, 4:1 down on the right
+built = sh.refine(hill4, sh.oriented_units(one_way, get))
+cells4, slopes4 = sh.parts(hill4, one_way, get)
+check('a side at an angle the tileset has only the other way is built from the slopes going its way %s'
+      % [r[4] for r in slopes4], [r[4] for r in slopes4 if r[0] < 10] and (1, 60) not in [r[4] for r in slopes4 if r[0] < 10]
+      and [r[4] for r in slopes4 if r[0] >= 10] == [(1, 60)])
+diagonal_sides = [i for i in range(len(built)) if built[i][0] != built[(i + 1) % len(built)][0]
+                  and built[i][1] != built[(i + 1) % len(built)][1]]
+check('...so every sloped side gets a slope object, no staircase', len(slopes4) == len(diagonal_sides))
+cliff = sh.refine([(0, 6), (8, 3), (11, 6), (12, 11), (0, 11)], sh.oriented_units(ROLES, get))
+check('a side split into two runs of the same slope becomes one slope, ending a step early at the cliff',
+      len(sh.parts([(0, 6), (8, 3), (11, 6), (12, 11), (0, 11)], ROLES, get)[1]) <= 3
+      and (12, 6) in cliff and (12, 7) not in cliff)
+
+# ---------- Slope mode
+planner = qp.TerrainPlanner([], ROLES, get)
+res = planner.planChain((4, 10), [(8, 6)], 'Steep', False, qp.SLOPE_FILL_NONE)
+check('a steepness the preset lacks falls back to the nearest it has (instead of placing nothing)',
+      res is not None and any(r[4] == (1, 17) for r in res[1]) and planner.missingSteepness == {'Steep'})
+ground = [Obj((0, 0, 20, 3, (1, 4))), Obj((0, 10, 20, 3, (1, 4)))]
+planner = qp.TerrainPlanner(ground, ROLES, get)
+check('Automatic surface: a line starting just under ground is a ceiling, on top of ground a floor',
+      planner.surfaceAt((5, 3), (8, 5)) and not planner.surfaceAt((5, 10), (8, 7)) and not planner.surfaceAt((5, 6), (8, 4)))
+res = planner.planChain((5, 3), [(8, 6)], 0, None, qp.SLOPE_FILL_NONE)
+check('...and draws a ceiling slope there', res is not None and planner.ceiling
+      and any(r[4] in ((1, 15), (1, 26)) for r in res[1]))
+
+
+
+def column_spans(add):
+    """{column: (top row, bottom row, tiles)} of everything a plan places."""
+    tiles = set()
+    for r in add:
+        tiles |= qp.TerrainPlanner([], ROLES, get).slopeCells(*r)
+    spans = {}
+    for (x, y) in tiles:
+        top, bottom, n = spans.get(x, (y, y, 0))
+        spans[x] = (min(top, y), max(bottom, y), n + 1)
+    return spans
+
+
+qp.TerrainPlanner.matchExtra = 0
+band = qp.TerrainPlanner([], ROLES, get).planChain((2, 2), [(8, 8)], 0, False, qp.SLOPE_FILL_MATCH)
+spans = column_spans(band[1])
+check('Match: a floor slope gets a ceiling slope going the same way underneath',
+      [r[4] for r in band[1] if qp.is_diagonal(get(r[4]))] == [(1, 12), (1, 15)])
+check('...and the band between is solid and as thick in every column',
+      all(n == bottom - top + 1 for top, bottom, n in spans.values())
+      and len({bottom - top for top, bottom, n in spans.values()}) == 1)
+qp.TerrainPlanner.matchExtra = 1
+thicker = column_spans(qp.TerrainPlanner([], ROLES, get).planChain((2, 2), [(8, 8)], 0, False, qp.SLOPE_FILL_MATCH)[1])
+check('...the band thickness setting adds rows', all(thicker[x][1] - thicker[x][0] == spans[x][1] - spans[x][0] + 1 for x in spans))
+qp.TerrainPlanner.matchExtra = 0
+ceil_band = qp.TerrainPlanner([], ROLES, get).planChain((2, 8), [(8, 14)], 0, True, qp.SLOPE_FILL_MATCH)
+check('...a ceiling slope gets a floor slope (grass on top) going the same way over it',
+      sorted(r[4] for r in ceil_band[1] if qp.is_diagonal(get(r[4]))) == [(1, 12), (1, 15)])
+hill_band = qp.TerrainPlanner([], ROLES, get).planChain((0, 10), [(4, 6), (8, 6), (12, 10)], 0, False, qp.SLOPE_FILL_MATCH)
+hill_spans = column_spans(hill_band[1])
+check('...a hill of slopes and flat ground becomes one band, flat part as thick as the slopes',
+      all(n == bottom - top + 1 for top, bottom, n in hill_spans.values()) and sorted(hill_spans) == list(range(0, 12))
+      and {hill_spans[x][1] - hill_spans[x][0] for x in range(4, 8)} == {2}  # the flat part: 3 rows
+      and {hill_spans[x][1] - hill_spans[x][0] for x in (0, 1, 2, 3, 8, 9, 10, 11)} == {3}  # the slopes: 3 + the step
+      and hill_spans[3][1] == hill_spans[4][1] + 1 == hill_spans[8][1])  # the undersides meet at the corners
+no_ceil = {k: v for k, v in ROLES.items() if 'ceil' not in k}
+planner = qp.TerrainPlanner([], no_ceil, get)
+fallback = planner.planChain((2, 2), [(8, 8)], 0, False, qp.SLOPE_FILL_MATCH)
+check('...without a slope for the underside, it falls back to ground under the steps', planner.matchMissing
+      and fallback is not None and len(fallback[1]) > 1)
+flat_hill = column_spans(qp.TerrainPlanner([], ROLES, get).planChain((0, 10), [(4, 6), (8, 6), (12, 10)], 0, False,
+                                                                     qp.SLOPE_FILL_STEPS)[1])
+check('Flat: a hill drawn as slope, flat top, slope is solid down to one flat bottom (no arch)',
+      all(n == bottom - top + 1 for top, bottom, n in flat_hill.values()) and {b for t, b, n in flat_hill.values()} == {11})
+
+# The panel's surface / fill buttons and their C / F toggles
+qp._panel = None
+globals.settings = __import__('yaz0moto.misc', fromlist=['JsonSettings']).JsonSettings(
+    os.path.join(tempfile.mkdtemp(), 'settings.json'))
+globals.mainWindow = None
+panel = qp.QuickPaintPanel()
+options = [panel.slopeOptions()]
+panel.toggleSurface()
+options.append(panel.slopeOptions())
+panel.toggleSurface()
+options.append(panel.slopeOptions())
+panel.slopeFill.setCurrentIndex(panel.slopeFill.findData(qp.SLOPE_FILL_MATCH))
+panel.toggleFill()
+options.append(panel.slopeOptions())
+panel.toggleFill()
+options.append(panel.slopeOptions())
+check('C switches floor / ceiling slopes, F turns the fill off and back to the one used last %s' % options,
+      [o[1] for o in options[:3]] == [None, True, False] and options[3][2] == qp.SLOPE_FILL_NONE
+      and options[4][2] == qp.SLOPE_FILL_MATCH)
+qp._panel = None
+
+# A slope ghost left over after its dot was undone is not drawn from (it crashed: 'NoneType' not subscriptable)
+from PyQt5 import QtCore, QtGui  # noqa: E402
+qp._panel = types.SimpleNamespace(mode=qp.MODE_SLOPE)
+globals.Area = types.SimpleNamespace()
+globals.UndoManager = types.SimpleNamespace(undo_stack=[])
+globals.TileWidth = 24
+qp._chain.area = globals.Area
+qp._chain.dots = [((5, 5), 3)]  # made 3 undo steps ago: undone
+qp._chain.active = (5, 5)
+qp._ghost = ([(5, 5)], [], (9, 2))
+image = QtGui.QImage(240, 240, QtGui.QImage.Format_ARGB32)
+painter = QtGui.QPainter(image)
+try:
+    qp.drawOverlay(painter, QtCore.QRectF(0, 0, 240, 240))
+    qp.drawOverlay(painter, QtCore.QRectF(0, 0, 240, 240))
+    crashed = False
+except Exception as e:
+    crashed = e
+painter.end()
+check('a stale slope ghost does not crash the level view', crashed is False and qp._chain.active is None)
+qp._panel = None
+qp._ghost = None
+
 failed = [label for label, ok in results if not ok]
 print('\n%d/%d passed' % (len(results) - len(failed), len(results)))
 sys.stdout.flush()

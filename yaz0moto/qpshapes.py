@@ -54,6 +54,49 @@ def diagonal_units(roles, get_def=None):
     return units
 
 
+def oriented_units(roles, get_def=None):
+    """
+    The slope angles the preset has for each way a side can slope, {orientation: [(across, up)]}
+    (orientations as in quickpaint.SLOPE_ORIENTATIONS): a tileset often has a gentle slope
+    going one way only, and a side can only be built from the slopes going its way.
+    """
+    get_def = get_def or qp.global_def
+    out = {}
+    for orient in qp.SLOPE_ORIENTATIONS:
+        out[orient] = [STEP_UNITS[kind] for kind in qp.SLOPE_STEPS
+                       if roles.get('slope%s_%s' % (kind, orient))
+                       and qp.is_diagonal(get_def(tuple(roles['slope%s_%s' % (kind, orient)])))]
+    return out
+
+
+def _winding(pts):
+    """Twice the outline's signed area: positive when it goes clockwise on screen (Y down)."""
+    n = len(pts)
+    return sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n))
+
+
+def side_orientation(a, b, winding):
+    """
+    How a sloped side a-b of an outline that winds this way (see _winding) slopes: 'floorUp',
+    'floorDown', 'ceilDown' or 'ceilUp' (the inside is under a floor side, above a ceiling side).
+    """
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    floor = (dx > 0) == (winding > 0)
+    rising = (dx > 0) != (dy > 0)  # its right end is higher
+    if floor:
+        return 'floorUp' if rising else 'floorDown'
+    return 'ceilUp' if rising else 'ceilDown'
+
+
+def _side_units(units, a, b, winding):
+    """The slope angles a side may use: units is a list (any side) or oriented_units()' dict."""
+    if isinstance(units, dict):
+        if a[0] == b[0] or a[1] == b[1]:
+            return []
+        return units.get(side_orientation(a, b, winding), [])
+    return units
+
+
 def valid_side(a, b, units):
     """Whether a side from a to b runs flat, straight up/down, or along one of the slope angles in whole steps."""
     dx, dy = b[0] - a[0], b[1] - a[1]
@@ -216,13 +259,39 @@ def _flat_before_drops(pts, units):
 
 
 def refine(points, units):
-    """The outline with every side made of allowed sides (see _split): what the terrain follows."""
+    """
+    The outline with every side made of allowed sides (see _split): what the terrain follows.
+    units: the slope angles allowed, a list for every side, or oriented_units()' dict so each
+    sloped side only uses the slopes the preset has going its way.
+    """
     pts = cleaned(points)
     out = []
     n = len(pts)
+    winding = _winding(pts) if n >= 3 else 0
     for i in range(n):
-        out += _split(pts[i], pts[(i + 1) % n], units, pts[i - 1], pts[(i + 2) % n])
-    return _flat_before_drops(cleaned(out[-1:] + out[:-1]), units)
+        a, b = pts[i], pts[(i + 1) % n]
+        out += _split(a, b, _side_units(units, a, b, winding), pts[i - 1], pts[(i + 2) % n])
+    if isinstance(units, dict):
+        units = sorted({u for us in units.values() for u in us})
+    return _flat_before_drops(_merged(cleaned(out[-1:] + out[:-1])), units)
+
+
+def _merged(pts):
+    """
+    The outline without points in the middle of a sloped run (a side split in two going the
+    same way), so each run of slope is one slope object, and the end of a slope at a cliff is
+    seen as one (see _flat_before_drops). The first point stays.
+    """
+    pts = list(pts)
+    i = 1
+    while len(pts) > 3 and i <= len(pts):
+        a, b, c = pts[(i - 1) % len(pts)], pts[i % len(pts)], pts[(i + 1) % len(pts)]
+        ux, uy, vx, vy = b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]
+        if i % len(pts) != 0 and ux and uy and ux * vy == uy * vx and ux * vx + uy * vy > 0:
+            del pts[i % len(pts)]
+        else:
+            i += 1
+    return pts
 
 
 def snap_free(prev, raw, units):
@@ -335,17 +404,17 @@ def parts(pts, roles, get_def=None):
     it's above. A side whose slope the preset doesn't have (or can't fit exactly) stays a staircase.
     """
     get_def = get_def or qp.global_def
-    pts = refine(pts, diagonal_units(roles, get_def))
+    pts = refine(pts, oriented_units(roles, get_def))
     cells = interior(pts)
     slopes = []
     n = len(pts)
+    winding = _winding(pts) if n >= 3 else 0
     for i in range(n):
         a, b = pts[i], pts[(i + 1) % n]
         dx, dy = b[0] - a[0], b[1] - a[1]
         if dx == 0 or dy == 0:
             continue
-        mid = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
-        ceiling = not inside(mid[0], mid[1] + 0.25, pts)
+        ceiling = side_orientation(a, b, winding).startswith('ceil')
         segment = qp.slope_segment(roles, get_def, a, b, slope_kind_for(dx, dy), ceiling)
         if segment is not None and tuple(segment[1]) == tuple(b):
             slopes.append(segment[0])
@@ -404,7 +473,7 @@ def plan(objects, roles, pts, old=None, keep=(), get_def=None):
         wanted = {tuple(r[:4]) for r in old.get('slopes', ())}
         old_slopes = [o for o in objects if (o.objx, o.objy, o.width, o.height) in wanted
                       and qp.is_diagonal(get_def(qp.obj_key(o)))]
-        old_cells = interior(refine(old['points'], diagonal_units(roles, get_def)))
+        old_cells = interior(refine(old['points'], oriented_units(roles, get_def)))
     planner = qp.TerrainPlanner([o for o in objects if o not in old_slopes], roles, get_def)
     for o in old_slopes:
         old_slope_cells |= qp.TerrainPlanner([], roles, get_def).slopeCells(o.objx, o.objy, o.width, o.height, qp.obj_key(o))
@@ -641,14 +710,14 @@ def _other_cells(index):
     cells = set()
     for i, s in _layer_shapes():
         if i != index:
-            cells |= interior(refine(s['points'], diagonal_units(qp.planning_roles(s.get('roles') or {}))))
+            cells |= interior(refine(s['points'], oriented_units(qp.planning_roles(s.get('roles') or {}))))
     return cells
 
 
 def _preview(pts, index=None):
     """Shows what the shape pts would look like (replacing shape index, if editing)."""
     view = globals.mainWindow.view
-    if pts is None or len(pts) < 3 or not simple(refine(pts, diagonal_units(_roles()))):
+    if pts is None or len(pts) < 3 or not simple(refine(pts, oriented_units(_roles()))):
         qp._preview.clear()
         _s.preview_slopes = []
         view.viewport().update()
@@ -681,7 +750,7 @@ def _apply(pts, index, description, raw_roles=None):
     layer_idx = old.get('layer', globals.CurrentLayer) if old is not None else globals.CurrentLayer
     if pts is not None:
         pts = cleaned(pts)
-        if len(pts) < 3 or not simple(refine(pts, diagonal_units(roles))):
+        if len(pts) < 3 or not simple(refine(pts, oriented_units(roles))):
             qp.panel().say('the outline crosses itself: move the point somewhere else.')
             return False
     remove, add, slopes = plan(globals.Area.layers[layer_idx], roles, pts or [], old, _other_cells(index))
@@ -1049,7 +1118,7 @@ def draw(painter, rect, tile, draw_tiles):
         if drag is not None and drag['index'] == i and drag.get('current'):
             pts = drag['current']
         selected = i == _s.selected
-        built = refine(pts, diagonal_units(qp.planning_roles(s.get('roles') or {})))
+        built = refine(pts, oriented_units(qp.planning_roles(s.get('roles') or {})))
         if built != cleaned(pts):  # where sides at other angles really go (slopes and straight bits)
             outline(built, QtGui.QColor(255, 255, 255, 150), 1, dashed=True)
         outline(pts, accent if selected else white, 3 if selected else 2)
