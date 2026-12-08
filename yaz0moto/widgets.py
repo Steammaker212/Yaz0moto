@@ -1242,6 +1242,12 @@ class ClipChooserWidget(QtWidgets.QWidget):
             QtWidgets.QMessageBox.warning(self, 'Export Failed', f'Could not write file:\n{e}')
 
 
+class _NoScene:
+    @staticmethod
+    def update(*args):
+        pass
+
+
 class _SpriteTypeProxy(QtWidgets.QGraphicsItem):
     """
     Minimal QGraphicsItem stand-in for SpriteItem, passed to SpriteImage
@@ -1256,7 +1262,7 @@ class _SpriteTypeProxy(QtWidgets.QGraphicsItem):
         self.type = type_id
         self.objx = 0
         self.objy = 0
-        self.spritedata = bytearray(8)
+        self.spritedata = bytearray(12)  # as long as placed actors' data (images read all of it)
         self.initialState = 0
         self.aux = []
         self.font = globals.NumberFont
@@ -1273,6 +1279,7 @@ class _SpriteTypeProxy(QtWidgets.QGraphicsItem):
         pass
 
     # SpriteItem-compatible stubs
+    def scene(self): return _NoScene  # never in one; images that redraw their zone call update()
     def UpdateDynamicSizing(self): pass
     def updateScene(self): pass
     def nearestZone(self, *a): return None
@@ -4667,34 +4674,34 @@ class LoadingTab(QtWidgets.QWidget):
         self.wrap.setChecked(globals.Area.wrapFlag)
 
         self.unk1 = QtWidgets.QCheckBox('Unknown Option 1')
-        self.unk1.setToolTip("<b>Unknown Option 1:</b> We haven't managed to figure out what this does, or if it does anything. This option is turned off in most levels.")
+        self.unk1.setToolTip("<b>Unknown Option 1:</b> Not used by the game. It is bit 3 (value 8) of the area's loop setting, and both Wii U (AreaTask::setLoopType) and Deluxe (0x603F1AFC) read only bit 0 of that field. This option is turned off in most levels.")
         self.unk1.setChecked(globals.Area.unkFlag1)
 
         self.unk2 = QtWidgets.QCheckBox('Unknown Option 2')
-        self.unk2.setToolTip("<b>Unknown Option 2:</b> We haven't managed to figure out what this does, or if it does anything. This option is turned on in most levels.")
+        self.unk2.setToolTip("<b>Unknown Option 2:</b> Not used by the game. It is byte 0x0D of the area options, which the game's headers call unused padding; neither Wii U nor Deluxe reads it. Nintendo's levels mostly store 100 here, which is what checking this box writes. This option is turned on in most levels.")
         self.unk2.setChecked(globals.Area.unkFlag2)
 
         self.unk3 = QtWidgets.QCheckBox('Unknown Option 3')
-        self.unk3.setToolTip("<b>Unknown Option 3:</b> We haven't managed to figure out what this does, or if it does anything. This option is turned on in most levels.")
+        self.unk3.setToolTip("<b>Unknown Option 3:</b> Not used by the game. It is byte 0x0E of the area options, which the game's headers call unused padding; neither Wii U nor Deluxe reads it. Nintendo's levels mostly store 100 here, which is what checking this box writes. This option is turned on in most levels.")
         self.unk3.setChecked(globals.Area.unkFlag3)
 
         self.unk4 = QtWidgets.QCheckBox('Unknown Option 4')
-        self.unk4.setToolTip("<b>Unknown Option 4:</b> We haven't managed to figure out what this does, or if it does anything. This option is turned on in most levels.")
+        self.unk4.setToolTip("<b>Unknown Option 4:</b> Not used by the game. It is byte 0x0F of the area options, which the game's headers call unused padding; neither Wii U nor Deluxe reads it. Nintendo's levels mostly store 100 here, which is what checking this box writes. This option is turned on in most levels.")
         self.unk4.setChecked(globals.Area.unkFlag4)
 
         self.timer = QtWidgets.QSpinBox()
         self.timer.setRange(0, 999)
-        self.timer.setToolTip('<b>Timer:</b><br>The default Timer. Sets the time limit, in "Mario seconds," for the level.<br><b>Midway Timer Info:</b> The midway timer is calculated by subtracting 100 from this value.')
+        self.timer.setToolTip('<b>Timer:</b><br>The time limit, in "Mario seconds", when the player starts at the area start entrance (or Entrance ID 2), or at a Checkpoint Flag whose nybble 12 is 2 or more. 0 means 500.')
         self.timer.setValue(globals.Area.timelimit)
 
         self.timelimit2 = QtWidgets.QSpinBox()
         self.timelimit2.setRange(0, 999)
-        self.timelimit2.setToolTip('<b>Timer 2 & 3:</b>This time limit is chosen by the nybble 12 on actor 25, Checkpoint Flag. See actor for details.')
+        self.timelimit2.setToolTip('<b>Timer 2:</b><br>The time limit when the player starts at a Checkpoint Flag (sprite 25) whose nybble 12 is 0. 0 means 300.')
         self.timelimit2.setValue(globals.Area.timelimit2)
 
         self.timelimit3 = QtWidgets.QSpinBox()
         self.timelimit3.setRange(0, 999)
-        self.timelimit3.setToolTip('<b>Timer 2 & 3:</b>This time limit is chosen by the nybble 12 on actor 25, Checkpoint Flag. See actor for details.')
+        self.timelimit3.setToolTip('<b>Timer 3:</b><br>The time limit when the player starts at a Checkpoint Flag (sprite 25) whose nybble 12 is 1. 0 means 200.')
         self.timelimit3.setValue(globals.Area.timelimit3)
 
         settingsLayout = QtWidgets.QFormLayout()

@@ -31,6 +31,7 @@ Qt = QtCore.Qt
 from .bytes import bytes_to_string, to_bytes
 from . import globals
 from . import spriteicons
+from . import spritemodels
 from .items import ZoneItem
 from .misc import HexSpinBox, BGName, setting, setSetting, hasLevelNameSources
 from .updater import _CHANNEL_LABELS, _CHANNEL_VALUES, _default_channel, check_for_updates_now
@@ -1837,6 +1838,43 @@ def _patch_slug_from_url(url, fallback='mod'):
     return re.sub(r'[^\w\-]', '_', name).strip('_') or 'mod'
 
 
+class DiscordGroup(QtWidgets.QGroupBox):
+    """
+    Preferences for Discord Rich Presence (yaz0moto/discordpresence.py)
+    """
+
+    def __init__(self):
+        super().__init__('Discord')
+
+        def flag(name):
+            value = setting(name, True)
+            return value.strip().lower() in ('true', '1', 'yes') if isinstance(value, str) else bool(value)
+
+        self.enabled = QtWidgets.QCheckBox('Show that I\'m using Yaz0moto on my Discord profile')
+        self.enabled.setChecked(flag('DiscordPresence'))
+        self.enabled.setToolTip('Needs the Discord app running on this computer. Nothing is sent anywhere else.')
+        self.showLevel = QtWidgets.QCheckBox('Include the level and area I\'m editing')
+        self.showLevel.setChecked(flag('DiscordShowLevel'))
+        self.gameName = QtWidgets.QComboBox()
+        self.gameName.addItem('The mod I\'m editing (e.g. Project-SteamDX)', 'mod')
+        self.gameName.addItem('The game it\'s for (e.g. New Super Mario Bros. U Deluxe)', 'game')
+        self.gameName.setCurrentIndex(max(0, self.gameName.findData(setting('DiscordGameName', 'mod'))))
+        for widget in (self.showLevel, self.gameName):
+            self.enabled.toggled.connect(widget.setEnabled)
+            widget.setEnabled(self.enabled.isChecked())
+
+        form = QtWidgets.QFormLayout()
+        form.addRow(self.enabled)
+        form.addRow(self.showLevel)
+        form.addRow('Game shown:', self.gameName)
+        self.setLayout(form)
+
+    def save(self):
+        setSetting('DiscordPresence', self.enabled.isChecked())
+        setSetting('DiscordShowLevel', self.showLevel.isChecked())
+        setSetting('DiscordGameName', self.gameName.currentData())
+
+
 class BackgroundPreviewGroup(QtWidgets.QGroupBox):
     """
     Preferences for how zone backgrounds (the live background and "Render Background
@@ -1944,6 +1982,83 @@ class BackgroundPreviewGroup(QtWidgets.QGroupBox):
         for isDX, edit in self.fallbacks.items():
             setSetting(DistantViewFallbackSetting(isDX), edit.text().strip())
         return current() != before
+
+
+class GameModelsGroup(QtWidgets.QGroupBox):
+    """
+    Preferences for drawing actors with the game's 3D models (yaz0moto/spritemodels.py)
+    """
+
+    def __init__(self):
+        super().__init__('Game Models')
+        self.shown = QtWidgets.QCheckBox('Draw actors with the game\'s 3D models (Wii U and Deluxe)')
+        self.shown.setChecked(globals.SpriteModelsShown)
+        self.shown.setToolTip(
+            'Actors that have a model in the game\'s files are drawn with it, at their in-game size. '
+            'Actors without one keep their usual image. Turn this off to always use the usual images '
+            '(also in View > Show Game Models). Needs OpenGL.')
+        self.animated = QtWidgets.QCheckBox('Play their idle animations')
+        self.animated.setChecked(globals.SpriteModelsAnimated)
+        self.shown.toggled.connect(self.animated.setEnabled)
+        self.animated.setEnabled(self.shown.isChecked())
+
+        # How smoothly they move against how hard they work the computer
+        self.quality = QtWidgets.QComboBox()
+        descriptions = {
+            'High': 'Every animation at 60 steps a second, all of each loop, drawn ahead quickly. '
+                    'For fast computers.',
+            'Balanced': '30 steps a second. Suits most computers.',
+            'Performance': '20 steps a second, shorter loops, less drawing and memory. For slower computers.',
+            'Lowest': '12 steps a second, short loops, no anti-aliasing, little drawing and memory. '
+                      'Everything still moves. For very weak hardware.',
+        }
+        for q in spritemodels.QUALITIES:
+            self.quality.addItem(q.name, q.name)
+            self.quality.setItemData(self.quality.count() - 1, descriptions.get(q.name, ''), Qt.ToolTipRole)
+        self.quality.setCurrentIndex(max(0, self.quality.findData(spritemodels.quality().name)))
+        self.quality.setToolTip('How smoothly the models move against how hard they work the computer '
+                                '(they are as sharp at every choice). Hover over a choice for what it does.')
+        self.shown.toggled.connect(self.quality.setEnabled)
+        self.quality.setEnabled(self.shown.isChecked())
+        qualityRow = QtWidgets.QHBoxLayout()
+        qualityRow.addWidget(QtWidgets.QLabel('Quality:'))
+        qualityRow.addWidget(self.quality)
+        qualityRow.addStretch(1)
+
+        # Actors whose models can be awkward to place with (spritemodels.xml "optional")
+        try:
+            names = spritemodels.optionalNames()
+        except Exception:
+            names = []
+        self.optional = {}
+        for name in names:
+            box = QtWidgets.QCheckBox('Also draw %s with its model' % name)
+            box.setChecked(name in globals.SpriteModelsOptional)
+            box.setToolTip('Off: %s keeps its usual image, which shows where it pops out.' % name)
+            self.shown.toggled.connect(box.setEnabled)
+            box.setEnabled(self.shown.isChecked())
+            self.optional[name] = box
+
+        layout = QtWidgets.QVBoxLayout()
+        layout.addWidget(self.shown)
+        layout.addWidget(self.animated)
+        layout.addLayout(qualityRow)
+        for box in self.optional.values():
+            layout.addWidget(box)
+        self.setLayout(layout)
+
+    def save(self):
+        """
+        Saves the settings; returns (shown, animated, {optional actors turned on}, quality name)
+        """
+        # Optional actors of other games stay as they were
+        optional = {name for name in globals.SpriteModelsOptional if name not in self.optional}
+        optional |= {name for name, box in self.optional.items() if box.isChecked()}
+        setSetting('SpriteModels', self.shown.isChecked())
+        setSetting('SpriteModelsAnimated', self.animated.isChecked())
+        setSetting('SpriteModelsOptional', sorted(optional))
+        setSetting('SpriteModelsQuality', self.quality.currentData())
+        return self.shown.isChecked(), self.animated.isChecked(), optional, self.quality.currentData()
 
 
 class PreferencesDialog(QtWidgets.QDialog):
@@ -2251,15 +2366,33 @@ class PreferencesDialog(QtWidgets.QDialog):
                 self.backgroundPreview = BackgroundPreviewGroup()
                 vbox.addWidget(self.backgroundPreview)
 
+                # ── Game models section ──────────────────────────────────────
+                self.gameModels = GameModelsGroup()
+                vbox.addWidget(self.gameModels)
+
+                # ── Discord section ──────────────────────────────────────────
+                self.discord = DiscordGroup()
+                vbox.addWidget(self.discord)
+
                 vbox.addStretch(1)
                 self.setLayout(vbox)
 
         return GeneralTab()
 
     @property
+    def discordGroup(self):
+        """The Discord presence settings (in the General tab)"""
+        return self.generalTab.discord
+
+    @property
     def backgroundTab(self):
         """The Background Preview settings (in the General tab)"""
         return self.generalTab.backgroundPreview
+
+    @property
+    def gameModelsGroup(self):
+        """The Game Models settings (in the General tab)"""
+        return self.generalTab.gameModels
 
     def getTilesetsTab(self):
         return self.generalTab  # merged into getGeneralTab

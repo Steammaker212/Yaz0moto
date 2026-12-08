@@ -895,6 +895,7 @@ class AuxiliaryImage(AuxiliarySpriteItem):
         self.image = None
         self.hover = True
         self.alpha = 1.0
+        self.hiddenByModel = False  # the actor is drawn with its game model instead (spritemodels)
 
     def setSize(self, width, height, xoff=0, yoff=0):
         self.prepareGeometryChange()
@@ -913,6 +914,8 @@ class AuxiliaryImage(AuxiliarySpriteItem):
         self.image = image
 
     def paint(self, painter, option, widget=None):
+        if self.hiddenByModel:
+            return
 
         if option is not None:
             painter.setClipRect(option.exposedRect)

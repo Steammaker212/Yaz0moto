@@ -61,6 +61,7 @@ class DistantViewMaterial:
         self.renderInfo = renderInfo  # {name: [values]}, e.g. blend settings and priority
         self.params = params          # {shader parameter name: (floats)}
         self.anim = None              # MaterialAnim or None
+        self.wrap = {}                # {sampler name: (U, V)}: 'repeat', 'mirror' or 'clamp'
 
     def info(self, name, default=None):
         """
@@ -68,6 +69,15 @@ class DistantViewMaterial:
         """
         values = self.renderInfo.get(name)
         return values[0] if values else default
+
+    def wrapOf(self, texture):
+        """
+        How a texture of the material repeats past its edges, (U, V), or None if unknown
+        """
+        for sampler, name in self.textures:
+            if name == texture and sampler in self.wrap:
+                return self.wrap[sampler]
+        return None
 
     def texture(self, prefix):
         """
@@ -95,6 +105,25 @@ class DistantViewMesh:
         self.material = material    # DistantViewMaterial or None
         self.skeleton = None        # Skeleton the mesh's bone belongs to
         self.boneIndex = 0          # the bone the whole mesh is attached to
+        self.modelName = ''         # the BFRES model (FMDL) the mesh belongs to
+        self.sphereMap = False      # colour texture looked up by the view-space normal (a reflection), not the UVs
+        self.ambient = 0.0          # light added to the light map's (some actors' materials, like wings)
+        self.envReflection = False  # without a specular light map, the "_env" map is the reflection (actors)
+        self.alphaIsMask = False    # the texture's alpha is a mask for the game's shader, not transparency
+        self.opacity = 1.0          # how see-through the mesh is drawn, times its own alpha
+        self.onTop = False          # drawn last, over the rest of the model
+        self.gain = (1.0,)          # its colour scaled: (all,) or (red, green, blue)
+        self.tintMix = False        # actors: the texture blends between the two tint colours, as on backgrounds
+        self.decalBase = None       # the material's texture the mesh's texture is a decal over
+        self.uvs1 = None            # the second UV set, if any [(u, v)]
+
+        # Skinning (actors): 0 means the whole mesh follows boneIndex; 1, each vertex
+        # follows one bone (skinIndices: the skeleton's matrixToBone indices), in that
+        # bone's space; 2 or more, vertices in model space blended between that many
+        # bones (smooth matrix indices) by skinWeights
+        self.skinCount = 0
+        self.skinIndices = None     # [(i0, i1, ...)] or None
+        self.skinWeights = None     # [(w0, w1, ...)] or None
 
 
 # Sizes of the array entries (version 8 layout)
@@ -292,6 +321,12 @@ def _pickColorTexture(samplers, textures):
     return textures[0]
 
 
+# Sampler wrap (clamp) modes, Wii U GX2 and Switch alike: 0 repeat, 1 mirror, 2 clamp; the
+# rest (mirror once, borders) are drawn clamped
+def _wrapMode(code):
+    return {0: 'repeat', 1: 'mirror'}.get(code, 'clamp')
+
+
 def _readMaterial(b, fmat):
     """
     A material's textures, render info and shader parameters
@@ -326,7 +361,14 @@ def _readMaterial(b, fmat):
         if size and size % 4 == 0:
             params[_string(b, _offset(b, entry + 8))] = struct.unpack_from('<%df' % (size // 4), b, source + dataOffset)
 
-    return DistantViewMaterial(name, list(zip(samplers, textures)), renderInfo, params)
+    material = DistantViewMaterial(name, list(zip(samplers, textures)), renderInfo, params)
+
+    # Sampler descriptors (0x20 bytes each): wrap U and V first
+    samplerArray = _offset(b, fmat + 0x48)
+    if samplerArray:
+        for i, sampler in enumerate(samplers):
+            material.wrap[sampler] = (_wrapMode(b[samplerArray + i * 0x20]), _wrapMode(b[samplerArray + i * 0x20 + 1]))
+    return material
 
 
 class AnimCurve:
@@ -423,16 +465,27 @@ class MaterialAnim:
         return out
 
 
-def _readMaterialAnims(b):
+def _materialAnimFilter(animName):
+    """
+    Which material animations go with a skeletal animation: for a background (None) all
+    of them; for an actor only the ones named after its animation ("walk", "walk_ftp"),
+    so an idle actor doesn't play its damage flash
+    """
+    if animName is None:
+        return lambda name: True
+    return lambda name: bool(animName) and (name == animName or name.startswith(animName + '_'))
+
+
+def _readMaterialAnims(b, keep=lambda name: True):
     """
     The shader parameter animations of every material, by material name (the first
-    animation that animates it)
+    animation that animates it); keep picks the animations by name
     """
     anims = {}
     animArray = _offset(b, 0x48)
-    for a in range(len(_dictNames(b, _offset(b, 0x50)))):
+    for a, animName in enumerate(_dictNames(b, _offset(b, 0x50))):
         fmaa = animArray + a * 0x78
-        if b[fmaa:fmaa + 4] != b'FMAA':
+        if b[fmaa:fmaa + 4] != b'FMAA' or not keep(animName):
             continue
 
         flags, _, numMaterials, _, frameCount = struct.unpack_from('<HHHHi', b, fmaa + 0x60)
@@ -467,31 +520,99 @@ def _readMaterialAnims(b):
 
 class Skeleton:
     """
-    A model's bones (rest pose) and its skeletal animation, if any. Meshes here are
-    each attached whole to one bone (no skinning), so a bone's world matrix places its
-    meshes.
+    A model's bones (rest pose) and its skeletal animation, if any. A background's
+    meshes are each attached whole to one bone, so a bone's world matrix places its
+    meshes; actors' meshes can be skinned (see DistantViewMesh.skinCount).
     """
 
-    def __init__(self, bones):
+    def __init__(self, bones, matrixToBone=(), numSmooth=0, scaleMode=0):
         self.bones = bones  # [(name, parent index, scale, rotation quaternion xyzw, translation)]
+        # The FSKL's scaling mode (flags bits 8-9): 2 is Maya's, where a bone doesn't take
+        # its parent's scale (segment scale compensation; only its position is scaled)
+        self.scaleMode = scaleMode
         self.anim = None    # SkeletalAnim or None
+        self.matrixToBone = list(matrixToBone)  # skinning matrix index -> bone: smooth ones, then rigid
+        self.numSmooth = numSmooth
+        self._inverseRest = None
+        self.slotOrder = None   # with compactSlots: the skinMatrices() entries meshes use, in order
+        self._slotIndex = {}
+
+    def skinMatrices(self, frame=0.0):
+        """
+        The matrices skinned vertices use at a frame: every bone's world matrix, then for
+        each smooth skinning matrix its bone's world matrix times the inverse of its rest
+        pose (smooth vertices are stored in model space, posed at rest)
+        """
+        world = self.matrices(frame)
+        if self._inverseRest is None:
+            rest = world if self.anim is None else Skeleton(self.bones, scaleMode=self.scaleMode).matrices()
+            self._inverseRest = [m.inverted()[0] for m in rest]
+
+        smooth = [world[bone] * self._inverseRest[bone] if bone < len(world) else QtGui.QMatrix4x4()
+                  for bone in self.matrixToBone[:self.numSmooth]]
+        every = world + smooth
+        return every if self.slotOrder is None else [every[i] for i in self.slotOrder]
+
+    def compactSlots(self, meshes):
+        """
+        Keeps only the skinning matrices these meshes use (Bowser's 140 bones and smooth
+        matrices come down to the few dozen his vertices use, so fewer GPU slots do)
+        """
+        used = set()
+        for mesh in meshes:
+            if mesh.skeleton is not self:
+                continue
+            if not mesh.skinCount:
+                used.add(mesh.boneIndex)
+                continue
+            n = 1 if mesh.skinCount == 1 or not mesh.skinWeights else min(mesh.skinCount, 4)
+            for index in mesh.skinIndices:
+                used.update(self._slot(mesh, int(i)) for i in index[:n])
+        self.slotOrder = sorted(used)
+        self._slotIndex = {slot: i for i, slot in enumerate(self.slotOrder)}
+
+    def boneSlot(self, bone):
+        """
+        The skinMatrices() entry of a bone's world matrix (meshes attached whole to it)
+        """
+        return bone if self.slotOrder is None else self._slotIndex.get(bone, 0)
+
+    def skinSlot(self, mesh, index):
+        """
+        The skinMatrices() entry a skinned mesh's vertex skinning index refers to
+        """
+        slot = self._slot(mesh, index)
+        return slot if self.slotOrder is None else self._slotIndex.get(slot, 0)
+
+    def _slot(self, mesh, index):
+        if mesh.skinCount == 1:
+            bone = self.matrixToBone[index] if index < len(self.matrixToBone) else 0
+            return bone if bone < len(self.bones) else 0
+        return len(self.bones) + min(index, max(self.numSmooth - 1, 0))
 
     def matrices(self, frame=0.0):
         """
         Every bone's world matrix (QMatrix4x4) at an animation frame (60 per second)
         """
         animated = self.anim.pose(frame) if self.anim is not None else {}
-        world = []
+        world, scales = [], []
         for name, parent, scale, rotation, translation in self.bones:
             local = QtGui.QMatrix4x4()
+            compensate = self.scaleMode == 2  # at rest, every bone of a Maya skeleton
             if name in animated:
-                scale, euler, translation = animated[name]
-                local.translate(*translation)
+                scale, euler, translation, compensate = animated[name]
+            # Segment scale compensation (Maya's, flagged per bone by the animation): the
+            # bone doesn't take its parent's scale, but its position is in the parent's
+            # scaled space
+            local.translate(*translation)
+            if compensate and 0 <= parent < len(scales):
+                local.scale(*(1 / v if v else 1.0 for v in scales[parent]))
+            scales.append(scale)
+            if name in animated:
                 local.rotate(math.degrees(euler[2]), 0, 0, 1)
                 local.rotate(math.degrees(euler[1]), 0, 1, 0)
                 local.rotate(math.degrees(euler[0]), 1, 0, 0)
             else:
-                local.translate(*translation)
                 x, y, z, w = rotation
                 local.rotate(QtGui.QQuaternion(w, x, y, z))
             local.scale(*scale)
@@ -508,11 +629,11 @@ class SkeletalAnim:
     def __init__(self, frameCount, loop):
         self.frameCount = frameCount
         self.loop = loop
-        self.bones = {}  # {bone name: (base values [11 floats], [(byte offset, AnimCurve)])}
+        self.bones = {}  # {bone name: (base values [11 floats], [(byte offset, AnimCurve)], segment scale compensation)}
 
     def pose(self, frame):
         """
-        {bone name: (scale, euler rotation, translation)} at a frame
+        {bone name: (scale, euler rotation, translation, segment scale compensation)} at a frame
         """
         if self.loop and self.frameCount > 0:
             frame %= self.frameCount
@@ -520,7 +641,7 @@ class SkeletalAnim:
             frame = min(frame, self.frameCount)
 
         out = {}
-        for name, (base, curves) in self.bones.items():
+        for name, (base, curves, compensate) in self.bones.items():
             # Values in BoneAnimData order: scale (0x04), translation (0x10), rotation (0x20)
             values = list(base)
             for offset, curve in curves:
@@ -528,7 +649,7 @@ class SkeletalAnim:
                          0x20: 6, 0x24: 7, 0x28: 8, 0x2C: 9}.get(offset)
                 if index is not None:
                     values[index] = curve.value(frame)
-            out[name] = (values[0:3], values[6:9], values[3:6])
+            out[name] = (values[0:3], values[6:9], values[3:6], compensate)
         return out
 
 
@@ -538,26 +659,35 @@ def _readSkeleton(b, fskl):
     """
     bones = []
     boneArray = _offset(b, fskl + 0x18)
-    for i in range(struct.unpack_from('<H', b, fskl + 0x4C)[0]):
+    numBones, numSmooth, numRigid = struct.unpack_from('<3H', b, fskl + 0x4C)
+    for i in range(numBones):
         bone = boneArray + i * 0x60
         parent = struct.unpack_from('<h', b, bone + 0x2A)[0]
+        rotation = struct.unpack_from('<4f', b, bone + 0x44)
+        if struct.unpack_from('<I', b, bone + 0x34)[0] & 0x1000:  # Euler angles (Bowser), as on the Wii U
+            rotation = _eulerQuaternion(*rotation[:3])
         bones.append((
             _string(b, _offset(b, bone)), parent,
             struct.unpack_from('<3f', b, bone + 0x38),
-            struct.unpack_from('<4f', b, bone + 0x44),
+            rotation,
             struct.unpack_from('<3f', b, bone + 0x54),
         ))
-    return Skeleton(bones)
+
+    matrixList = _offset(b, fskl + 0x20)
+    matrixToBone = struct.unpack_from('<%dH' % (numSmooth + numRigid), b, matrixList) if matrixList else ()
+    return Skeleton(bones, matrixToBone, numSmooth, (struct.unpack_from('<I', b, fskl + 0x48)[0] >> 8) & 3)
 
 
-def _readSkeletalAnim(b, skeleton):
+def _readSkeletalAnim(b, skeleton, name=None):
     """
-    The first skeletal animation (FSKA) of the file, for the skeleton's bones
+    The skeletal animation (FSKA) of the file called name (default: the first), for
+    the skeleton's bones; None if there's none
     """
-    if not _dictNames(b, _offset(b, 0x40)):
+    names = _dictNames(b, _offset(b, 0x40))
+    if not names or (name is not None and name not in names):
         return None
 
-    fska = _offset(b, 0x38)
+    fska = _offset(b, 0x38) + (names.index(name) if name is not None else 0) * 0x60
     if b[fska:fska + 4] != b'FSKA':
         return None
 
@@ -591,14 +721,27 @@ def _readSkeletalAnim(b, skeleton):
             base[3:6] = struct.unpack_from('<3f', b, pos)
 
         curves = [AnimCurve(b, curveArray + c * 0x30) for c in range(numCurves)]
-        anim.bones[name] = (base, [(curve.target, curve) for curve in curves])
+        anim.bones[name] = (base, [(curve.target, curve) for curve in curves], bool(animFlags & (1 << 23)))
 
     return anim
 
 
-def parseBFRES(b):
+def _setSkin(mesh, attributes, skinCount):
     """
-    Reads the meshes of every model in a Switch BFRES
+    Gives a mesh its skinning data (see DistantViewMesh.skinCount)
+    """
+    mesh.skinCount = skinCount
+    if skinCount:
+        mesh.skinIndices = attributes.get('_i0')
+        mesh.skinWeights = attributes.get('_w0')
+        if mesh.skinIndices is None:
+            mesh.skinCount = 0
+
+
+def parseBFRES(b, animName=None):
+    """
+    Reads the meshes of every model in a Switch BFRES, posed by the skeletal animation
+    called animName (default: the first)
     """
     if b[:4] != b'FRES':
         raise ValueError('Not a BFRES file')
@@ -618,12 +761,13 @@ def parseBFRES(b):
 
         textures = [_colorTexture(b, materialArray + i * _FMAT_SIZE) for i in range(numMaterials)]
         materials = [_readMaterial(b, materialArray + i * _FMAT_SIZE) for i in range(numMaterials)]
-        anims = _readMaterialAnims(b)
+        anims = _readMaterialAnims(b, _materialAnimFilter(animName))
         for material in materials:
             material.anim = anims.get(material.name)
 
+        modelName = _string(b, _offset(b, fmdl + 0x10))
         skeleton = _readSkeleton(b, _offset(b, fmdl + 0x20))
-        skeleton.anim = _readSkeletalAnim(b, skeleton)
+        skeleton.anim = _readSkeletalAnim(b, skeleton, animName)
 
         vertexCache = {}
         for s in range(numShapes):
@@ -632,7 +776,7 @@ def parseBFRES(b):
             fvtx = _offset(b, fshp + 0x18)
             meshArray = _offset(b, fshp + 0x20)
             materialIndex, boneIndex = struct.unpack_from('<HH', b, fshp + 0x5E)
-            numMesh = b[fshp + 0x67]
+            skinCount, numMesh = b[fshp + 0x66], b[fshp + 0x67]
             if not numMesh:
                 continue
 
@@ -654,8 +798,11 @@ def parseBFRES(b):
                 attributes.get('_c0'),
                 materials[materialIndex] if materialIndex < len(materials) else None,
             ))
+            meshes[-1].uvs1 = attributes.get('_u1')
             meshes[-1].skeleton = skeleton
             meshes[-1].boneIndex = boneIndex if boneIndex < len(skeleton.bones) else 0
+            meshes[-1].modelName = modelName
+            _setSkin(meshes[-1], attributes, skinCount)
 
     return meshes
 
@@ -871,6 +1018,14 @@ def _readMaterialWiiU(b, fmat):
             params[paramName] = struct.unpack_from('>%df' % (size // 4), b, source + dataOffset)
 
     material = DistantViewMaterial(name, list(zip(samplers, textures)), renderInfo, params)
+
+    # Samplers (0x18 bytes each): a GX2 sampler, whose first word has the U and V clamp
+    # modes in its low bits, then the sampler's name
+    samplerArray = _rel(b, fmat + 0x2C)
+    for i in range(b[fmat + 0x10] if samplerArray else 0):
+        entry = samplerArray + i * 0x18
+        word = struct.unpack_from('>I', b, entry)[0]
+        material.wrap[_wiiuString(b, _rel(b, entry + 0x10))] = (_wrapMode(word & 7), _wrapMode((word >> 3) & 7))
     return material, _pickColorTexture(samplers, textures)
 
 
@@ -889,6 +1044,10 @@ def _readSkeletonWiiU(b, fskl):
     """
     The bones of a Wii U FSKL, in index order
     """
+    numSmooth, numRigid = struct.unpack_from('>HH', b, fskl + 0xA)
+    matrixList = _rel(b, fskl + 0x18)
+    matrixToBone = struct.unpack_from('>%dH' % (numSmooth + numRigid), b, matrixList) if matrixList else ()
+
     bones = {}
     for _, bone in _wiiuDict(b, _rel(b, fskl + 0x10)):
         index, parent = struct.unpack_from('>Hh', b, bone + 4)
@@ -900,19 +1059,20 @@ def _readSkeletonWiiU(b, fskl):
         translation = struct.unpack_from('>3f', b, bone + 0x30)
         bones[index] = (_wiiuString(b, _rel(b, bone)), parent, scale, rotation, translation)
 
-    return Skeleton([bones[i] for i in sorted(bones)])
+    return Skeleton([bones[i] for i in sorted(bones)], matrixToBone, numSmooth,
+                    (struct.unpack_from('>I', b, fskl + 4)[0] >> 8) & 3)
 
 
-def _readSkeletalAnimWiiU(b, skeleton):
+def _readSkeletalAnimWiiU(b, skeleton, name=None):
     """
-    The first skeletal animation of a Wii U BFRES (Euler rotations only, like the
-    Switch's)
+    The skeletal animation of a Wii U BFRES called name (default: the first; Euler
+    rotations only, like the Switch's), or None
     """
-    anims = _wiiuDict(b, _rel(b, 0x28))
-    if not anims:
+    anims = dict(_wiiuDict(b, _rel(b, 0x28))) if name is not None else _wiiuDict(b, _rel(b, 0x28))[:1]
+    if not anims or (name is not None and name not in anims):
         return None
 
-    fska = anims[0][1]
+    fska = anims[name] if name is not None else anims[0][1]
     if b[fska:fska + 4] != b'FSKA':
         return None
     flags = struct.unpack_from('>I', b, fska + 0xC)[0]
@@ -945,20 +1105,21 @@ def _readSkeletalAnimWiiU(b, skeleton):
             base[3:6] = struct.unpack_from('>3f', b, pos)
 
         curves = [AnimCurve(b, curveArray + c * 0x20, True) for c in range(numCurves)] if curveArray else []
-        anim.bones[name] = (base, [(curve.target, curve) for curve in curves])
+        anim.bones[name] = (base, [(curve.target, curve) for curve in curves], bool(animFlags & (1 << 23)))
 
     return anim
 
 
-def _readMaterialAnimsWiiU(b):
+def _readMaterialAnimsWiiU(b, keep=lambda name: True):
     """
     The shader parameter animations (texture SRT, colour, other) of every material in
-    a Wii U BFRES, by material name (the first animation that animates it)
+    a Wii U BFRES, by material name (the first animation that animates it); keep picks
+    the animations by name
     """
     anims = {}
     for group in (0x34, 0x30, 0x2C):  # texture SRT, colour and shader parameter animations
-        for _, fshu in _wiiuDict(b, _rel(b, group)):
-            if b[fshu:fshu + 4] != b'FSHU':
+        for animName, fshu in _wiiuDict(b, _rel(b, group)):
+            if b[fshu:fshu + 4] != b'FSHU' or not keep(animName):
                 continue
 
             flags = struct.unpack_from('>I', b, fshu + 0xC)[0]
@@ -995,16 +1156,17 @@ def _readMaterialAnimsWiiU(b):
     return anims
 
 
-def parseBFRESWiiU(b):
+def parseBFRESWiiU(b, animName=None):
     """
-    Reads the meshes of every model in a Wii U BFRES
+    Reads the meshes of every model in a Wii U BFRES, posed by the skeletal animation
+    called animName (default: the first)
     """
     if not isWiiUBFRES(b):
         raise ValueError('Not a Wii U BFRES file')
 
-    anims = _readMaterialAnimsWiiU(b)
+    anims = _readMaterialAnimsWiiU(b, _materialAnimFilter(animName))
     meshes = []
-    for _, fmdl in _wiiuDict(b, _rel(b, 0x20)):
+    for modelName, fmdl in _wiiuDict(b, _rel(b, 0x20)):
         if b[fmdl:fmdl + 4] != b'FMDL':
             continue
 
@@ -1018,7 +1180,7 @@ def parseBFRESWiiU(b):
             materials[index][0].anim = anims.get(materials[index][0].name)
 
         skeleton = _readSkeletonWiiU(b, _rel(b, fmdl + 0xC))
-        skeleton.anim = _readSkeletalAnimWiiU(b, skeleton)
+        skeleton.anim = _readSkeletalAnimWiiU(b, skeleton, animName)
 
         vertexCache = {}
         shapes = []
@@ -1043,8 +1205,11 @@ def parseBFRESWiiU(b):
                 name, [p[:3] for p in positions], attributes.get('_u0'),
                 _readTrianglesWiiU(b, _rel(b, fshp + 0x24)), texture,
                 attributes.get('_n0'), attributes.get('_c0'), material)
+            mesh.uvs1 = attributes.get('_u1')
             mesh.skeleton = skeleton
             mesh.boneIndex = boneIndex if boneIndex < len(skeleton.bones) else 0
+            mesh.modelName = modelName
+            _setSkin(mesh, attributes, b[fshp + 0x16])
             meshes.append(mesh)
 
     return meshes
@@ -1280,18 +1445,28 @@ def loadEnvironmentLightmaps(romfs, name):
         return {}
 
     pack = _envPack(packPath)
-    envData, mapData = pack.get(names[5] + '.baglenv'), pack.get(names[7] + '.bagllmap')
-    if envData is None or mapData is None:
+    mapData = pack.get(names[7] + '.bagllmap')
+    if mapData is None:
         return {}
+    maps = _parseAAMP(mapData)
 
-    env, maps = _parseAAMP(envData), _parseAAMP(mapData)
+    # Each light map is lit by one of the envset's environments, by the end of its name:
+    # lm_01e enemies, lm_01b bosses, lm_01mo map objects, lm_01i items, lm_01p the
+    # player, lm_01m the background, lm_01ef effects (the envset's names in that order)
+    envIndex = {'e': 0, 'b': 1, 'mo': 2, 'i': 3, 'p': 4, 'm': 5, 'ef': 6}
+    lightsOf = {}
 
-    # The environment's lights by name
-    lights = {}
-    for kind in ('DirectionalLight', 'AmbientLight', 'HemisphereLight'):
-        for obj in env['lists'].get(_crc(kind), {'objs': {}})['objs'].values():
-            if obj.get(_crc('enable'), True) and obj.get(_crc('name')):
-                lights[obj[_crc('name')]] = (kind, obj)
+    def lights(index):
+        if index not in lightsOf:
+            found = {}
+            envData = pack.get(names[index] + '.baglenv')
+            env = _parseAAMP(envData) if envData is not None else {'lists': {}}
+            for kind in ('DirectionalLight', 'AmbientLight', 'HemisphereLight'):
+                for obj in env['lists'].get(_crc(kind), {'objs': {}})['objs'].values():
+                    if obj.get(_crc('enable'), True) and obj.get(_crc('name')):
+                        found[obj[_crc('name')]] = (kind, obj)
+            lightsOf[index] = found
+        return lightsOf[index]
 
     out = {}
     for lightmap in maps['lists'].values():
@@ -1299,7 +1474,8 @@ def loadEnvironmentLightmaps(romfs, name):
         mapName = header.get(_crc('name'))
         entries = next(iter(lightmap['lists'].values()), {'objs': {}})['objs'].values()
         if mapName:
-            out[mapName] = _bakeLightmap(entries, lights)
+            suffix = re.sub(r'^lm_\d*', '', mapName)
+            out[mapName] = _bakeLightmap(entries, lights(envIndex.get(suffix, 5)))
     return out
 
 
@@ -1356,8 +1532,50 @@ def loadDistantView(path):
     Reads a dv_*.szs: returns (meshes, {texture name: QImage}, camera parameters)
     """
     with open(path, 'rb') as f:
-        data = f.read()
+        meshes, textures, camera = loadModelArchive(f.read(), path)
 
+    # Replace the models' placeholder light maps with the ones the game would generate
+    # (Deluxe: the background's files live in <romfs>/Model, its lighting in <romfs>/Env;
+    # Wii U: content/Common/distant_view and content/Common/env)
+    base = os.path.basename(path)
+    if base.startswith('dv_'):
+        romfs = os.path.dirname(os.path.dirname(os.path.abspath(path)))
+        try:
+            lightmaps = loadEnvironmentLightmaps(romfs, base[3:].split('.')[0])
+        except Exception:
+            lightmaps = {}
+        for name, image in lightmaps.items():
+            if name in textures:
+                textures[name] = image
+
+    return meshes, textures, camera
+
+
+def loadSkeletalAnim(data, label, skeleton, name):
+    """
+    The skeletal animation called name in a model archive (.szs, either platform), for
+    a skeleton read from another archive (Bowser's model and animations are apart); None
+    if it isn't there
+    """
+    if data[:4] == b'Yaz0':
+        data = yaz0.decompressFASTYZ(data)
+    arc = SarcLib.SARC_Archive()
+    arc.load(data)
+    for item in arc.contents:
+        if isinstance(item, SarcLib.File) and item.name.endswith('.bfres'):
+            b = bytes(item.data)
+            return _readSkeletalAnimWiiU(b, skeleton, name) if isWiiUBFRES(b) else _readSkeletalAnim(b, skeleton, name)
+    raise ValueError('No BFRES found in %s' % label)
+
+
+def loadModelArchive(data, label, animName=None, modelName=None, textureSwaps=None):
+    """
+    Reads a model archive (.szs, either platform): returns (meshes, {texture name:
+    QImage}, camera parameters). animName picks the skeletal animation (default: the
+    first), modelName keeps only that model's meshes, textureSwaps ({texture: texture})
+    makes materials use other textures of the file (an actor's other colours). label
+    names the archive in errors.
+    """
     if data[:4] == b'Yaz0':
         data = yaz0.decompressFASTYZ(data)
 
@@ -1375,10 +1593,20 @@ def loadDistantView(path):
             camera = parseCameraParams(bytes(item.data))
 
     if bfres is None:
-        raise ValueError('No BFRES found in %s' % path)
+        raise ValueError('No BFRES found in %s' % label)
 
     wiiU = isWiiUBFRES(bfres)
-    meshes = parseBFRESWiiU(bfres) if wiiU else parseBFRES(bfres)
+    meshes = parseBFRESWiiU(bfres, animName) if wiiU else parseBFRES(bfres, animName)
+    if modelName is not None:
+        meshes = [m for m in meshes if m.modelName == modelName]
+        if not meshes:
+            raise ValueError('No model %s in %s' % (modelName, label))
+
+    if textureSwaps:
+        for m in meshes:
+            m.texture = textureSwaps.get(m.texture, m.texture)
+            if m.material is not None:
+                m.material.textures = [(s, textureSwaps.get(t, t)) for s, t in m.material.textures]
 
     # Only decode the textures the meshes use: decoding is slow without the Cython extensions
     used = {m.texture for m in meshes if m.texture}
@@ -1396,20 +1624,6 @@ def loadDistantView(path):
                 textures[name] = loadTexFromBNTX(bntx, name)
             except Exception:
                 pass
-
-    # Replace the models' placeholder light maps with the ones the game would generate
-    # (Deluxe: the background's files live in <romfs>/Model, its lighting in <romfs>/Env;
-    # Wii U: content/Common/distant_view and content/Common/env)
-    base = os.path.basename(path)
-    if base.startswith('dv_'):
-        romfs = os.path.dirname(os.path.dirname(os.path.abspath(path)))
-        try:
-            lightmaps = loadEnvironmentLightmaps(romfs, base[3:].split('.')[0])
-        except Exception:
-            lightmaps = {}
-        for name, image in lightmaps.items():
-            if name in textures:
-                textures[name] = image
 
     return meshes, textures, camera
 

@@ -83,5 +83,23 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python tests/qpshapes_test.py
 
+      - name: Background positioning
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python tests/bgposition_test.py
+
+      - name: Game models for actors
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python tests/spritemodels_test.py
+
+      - name: IDs tab
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python tests/idstab_test.py
+
+      - name: Discord presence
+        run: python tests/discord_test.py
+
       - name: macOS universal app tool
         run: python tests/make_universal_test.py

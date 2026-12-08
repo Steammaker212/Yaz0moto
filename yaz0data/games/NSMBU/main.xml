@@ -6,6 +6,7 @@
     <file name="spritecategories" path="spritecategories.xml" patch="false" />
     <file name="spritelistdata"   path="spritelistdata.txt"   patch="false" />
     <file name="spriteresources"  path="spriteresources.xml"  patch="false" />
+    <file name="spritemodels"     path="spritemodels.xml"     patch="true" />
 
     <!-- Global data moved from yaz0data root -->
     <file name="bg"              path="bg.xml"              patch="true" />

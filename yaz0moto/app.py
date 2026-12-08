@@ -108,6 +108,9 @@ from .ui import *
 from . import movementpreview
 from . import partsbar
 from . import gametilesets
+from . import idstab
+from . import discordpresence
+from . import spritemodels
 from . import quickpaint
 from . import undomanager
 from .undomanager import UndoManager
@@ -783,6 +786,20 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         )
 
         self.CreateAction(
+            'spritemodels', self.HandleSpriteModels, GetIcon('sprites'),
+            'Show Game Models',
+            'Draw actors with the game\'s 3D models where it has them (Wii U and Deluxe, needs OpenGL); '
+            'off: the usual actor images',
+            None, True,
+        )
+        self.CreateAction(
+            'spritemodelsanim', self.HandleSpriteModelsAnim, GetIcon('livebganim'),
+            'Animate Game Models',
+            'Play the game models\' idle animations',
+            None, True,
+        )
+
+        self.CreateAction(
             'showrotation', self.HandleRotationPreview, GetIcon('rotation'),
             'Preview Pivotal Rotation',
             'Toggle previewing of pivotal rotation with actor images',
@@ -960,6 +977,9 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
 
         self.actions['showsprites'].setChecked(globals.SpritesShown)
         self.actions['showspriteimages'].setChecked(globals.SpriteImagesShown)
+        self.actions['spritemodels'].setChecked(globals.SpriteModelsShown)
+        self.actions['spritemodelsanim'].setChecked(globals.SpriteModelsAnimated)
+        self.actions['spritemodelsanim'].setEnabled(globals.SpriteModelsShown)
         self.actions['showrotation'].setChecked(globals.RotationShown)
         self.actions['showlocations'].setChecked(globals.LocationsShown)
         self.actions['showcomments'].setChecked(globals.CommentsShown)
@@ -1044,6 +1064,8 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         vmenu.addSeparator()
         vmenu.addAction(self.actions['showsprites'])
         vmenu.addAction(self.actions['showspriteimages'])
+        vmenu.addAction(self.actions['spritemodels'])
+        vmenu.addAction(self.actions['spritemodelsanim'])
         vmenu.addAction(self.actions['showrotation'])
         vmenu.addAction(self.actions['previewallmovement'])
         vmenu.addMenu(movementpreview.options_menu(vmenu, 'Movement Preview Options'))
@@ -1740,6 +1762,11 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         cel.addWidget(clabel)
         cel.addWidget(self.commentList)
 
+        # IDs tab: every event / movement / other ID the area uses, and who uses it
+        self.idsTab = idstab.IDsTab()
+        tabs.addTab(self.idsTab, GetIcon('ids'), '')
+        tabs.setTabToolTip(9, 'Event & Movement IDs')
+
         # Set the current tab to the Object tab
         self.CreationTabChanged(0)
 
@@ -1950,6 +1977,7 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         self.setWindowTitle('%s%s%s' % (
         self.fileTitle, (' ' + '[unsaved]') if globals.Dirty else '',
         ' [Deluxe]' if globals.IsNSMBUDX else ''))
+        discordpresence.update()  # the level, area or game shown on Discord
 
     def CheckDirty(self):
         """
@@ -3501,12 +3529,29 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         # Get the Menubar setting
         setSetting('Menu', 'Menubar')
 
+        # Discord presence: show the change now
+        dlg.discordGroup.save()
+        discordpresence.update()
+
         # How backgrounds line up with the level: re-render them if that changed
         if dlg.backgroundTab.save():
             for zone in getattr(globals.Area, 'zones', ()):
                 if getattr(zone, 'bgPreview', None) is not None:
                     self.RenderZoneBackground(zone)
             self.ResetLiveBackground()
+            spritemodels.reset()  # models are also looked for around the base game folders
+
+        # Game models for actors
+        shown, animated, optional, quality = dlg.gameModelsGroup.save()
+        if quality != globals.SpriteModelsQuality:
+            globals.SpriteModelsQuality = quality
+            spritemodels.applyQuality()
+            self._refreshSpriteModels()
+        if (shown, animated, optional) != (globals.SpriteModelsShown, globals.SpriteModelsAnimated,
+                                           globals.SpriteModelsOptional):
+            globals.SpriteModelsShown, globals.SpriteModelsAnimated = shown, animated
+            globals.SpriteModelsOptional = optional
+            self._refreshSpriteModels()
 
         # Determine the pivotal rotation animation FPS
         SLib.RotationFPS = dlg.generalTab.rotationFPS.value()
@@ -4135,6 +4180,37 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
 
         self.scene.update()
         self.levelOverview.update()
+
+    def HandleSpriteModels(self, checked):
+        """
+        Handle toggling of the game models drawn for actors (else their usual images)
+        """
+        globals.SpriteModelsShown = checked
+        setSetting('SpriteModels', checked)
+        self._refreshSpriteModels()
+
+    def HandleSpriteModelsAnim(self, checked):
+        """
+        Handle toggling of the game models' animations
+        """
+        globals.SpriteModelsAnimated = checked
+        setSetting('SpriteModelsAnimated', checked)
+        self._refreshSpriteModels()
+
+    def _refreshSpriteModels(self):
+        """
+        Lays out and redraws the actors after the game model settings changed
+        """
+        for name, value in (('spritemodels', globals.SpriteModelsShown),
+                            ('spritemodelsanim', globals.SpriteModelsAnimated)):
+            if self.actions[name].isChecked() != value:
+                self.actions[name].setChecked(value)
+        self.actions['spritemodelsanim'].setEnabled(globals.SpriteModelsShown)
+
+        for spr in getattr(globals.Area, 'sprites', ()):
+            spr.UpdateRects()
+        spritemodels.updateTimer()
+        self.scene.update()
 
     def HandleRotationPreview(self, checked):
         """
@@ -5036,6 +5112,11 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
 
         # The previous level's live background no longer applies
         self.ResetLiveBackground()
+        spritemodels.reset()
+
+        # The IDs tab shows the new area, if it's open
+        if self.creationTabs.currentWidget() is getattr(self, 'idsTab', None):
+            self.idsTab.refresh()
 
         # The previous level's recovery copy is no longer needed (if the user had unsaved
         # changes, they were asked before getting here)
@@ -5550,6 +5631,8 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
             CPT = 8  # stamp pad
         elif idx == 8:
             CPT = 9  # comment
+        elif idx == 9 and hasattr(self, 'idsTab'):
+            self.idsTab.refresh()  # IDs: what the area uses now
 
         type = -1
         if CPT in (0, 1, 10):
@@ -6416,9 +6499,19 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         if current is None:
             return
 
+        # The space the dock itself takes around its content (title bar, frame): measured when it's
+        # laid out, since it depends on the style and the screen's scale
         TITLEBAR = 28
+        content = dock.widget()
+        if content is not None and content.height() > 0 and dock.height() > content.height():
+            TITLEBAR = max(TITLEBAR, dock.height() - content.height())
 
-        target_h = current.sizeHint().height()
+        # Never less than the content needs at its real width: a long actor name wraps onto more
+        # lines than the size hint counts (word-wrapped labels only say so through
+        # heightForWidth), and the actor editor's tabs below it got squeezed to nothing
+        target_h = max(current.sizeHint().height(), current.minimumSizeHint().height())
+        if current.hasHeightForWidth() and current.width() > 0:
+            target_h = max(target_h, current.heightForWidth(current.width()))
         if target_h <= 0:
             return
 
@@ -7586,6 +7679,10 @@ def main():
     globals.LiveBackgroundAnimated = setting('LiveBackgroundAnimated', True)
     globals.SpritesShown = setting('ShowSprites', True)
     globals.SpriteImagesShown = setting('ShowSpriteImages', True)
+    globals.SpriteModelsShown = setting('SpriteModels', False)
+    globals.SpriteModelsAnimated = setting('SpriteModelsAnimated', True)
+    globals.SpriteModelsOptional = set(setting('SpriteModelsOptional', []))
+    globals.SpriteModelsQuality = setting('SpriteModelsQuality', spritemodels.DEFAULT_QUALITY)
     globals.LocationsShown = setting('ShowLocations', True)
     globals.CommentsShown = setting('ShowComments', True)
     globals.PathsShown = setting('ShowPaths', True)
@@ -7626,6 +7723,7 @@ def main():
     # The editor is closed and the settings are already on disk (setSetting writes them).
     # End the process here: a background render still running, or Qt tearing down its
     # windows and OpenGL contexts, could otherwise keep Yaz0moto running unseen.
+    discordpresence.shutdown()  # clears the presence on Discord
     for stream in (sys.stdout, sys.stderr):
         if stream is not None:  # None in windowed builds
             stream.flush()

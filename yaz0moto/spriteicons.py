@@ -41,6 +41,7 @@ from PyQt5 import QtCore, QtGui
 Qt = QtCore.Qt
 
 from . import globals
+from . import spritelib as SLib
 from .yaz0 import writeFile
 
 _cache = {}  # (type, size) -> QPixmap
@@ -83,12 +84,26 @@ def _spriteImage(type_id, size):
         img_class.loadImages()
         image_obj = img_class(proxy)
         image_obj.dataChanged()
-        if image_obj.spritebox.shown:
-            return None
 
-        # Images paint from (0, 0) of the sprite item (its offset is part of the item's position)
+        # Liquids and fog fill their zone: a square of it, its crest on top
+        fill = getattr(image_obj, 'mid', None)
+        if isinstance(fill, QtGui.QPixmap) and not fill.isNull():
+            return _zoneFill(getattr(image_obj, 'crest', None), fill, size)
+
+        # Images paint from (0, 0) of the sprite item (its offset is part of the item's position).
+        # Some actors are drawn by auxiliary images beside the item instead (Bulber, Boo),
+        # some beside their box (King Bill)
         scale = globals.TileWidth / 16
-        rect = QtCore.QRectF(0, 0, image_obj.width * scale, image_obj.height * scale)
+        pictures = [aux for aux in image_obj.aux
+                    if isinstance(aux, SLib.AuxiliaryImage) and isinstance(aux.image, QtGui.QPixmap)]
+        if image_obj.spritebox.shown:
+            if not pictures:
+                return None
+            rect = QtCore.QRectF()
+        else:
+            rect = QtCore.QRectF(0, 0, image_obj.width * scale, image_obj.height * scale)
+        for aux in pictures:
+            rect = rect.united(QtCore.QRectF(aux.pos(), QtCore.QSizeF(aux.image.size())))
         if rect.width() <= 0 or rect.height() <= 0:
             return None
 
@@ -99,7 +114,11 @@ def _spriteImage(type_id, size):
         painter = QtGui.QPainter(canvas)
         painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
         painter.translate((full - rect.width()) / 2 - rect.x() + 1, (full - rect.height()) / 2 - rect.y() + 1)
-        image_obj.paint(painter)
+        if not image_obj.spritebox.shown:
+            image_obj.paint(painter)
+        for aux in pictures:
+            painter.setOpacity(aux.alpha)
+            painter.drawPixmap(aux.pos(), aux.image)
         painter.end()
 
         if _isBlank(canvas):
@@ -114,6 +133,20 @@ def _spriteImage(type_id, size):
             except Exception:
                 pass
         proxy.aux.clear()
+
+
+def _zoneFill(crest, fill, size):
+    """A size x size icon of a liquid or fog: its crest image over its tiled fill."""
+    canvas = QtGui.QImage(size, size, QtGui.QImage.Format_ARGB32_Premultiplied)
+    canvas.fill(Qt.transparent)
+    painter = QtGui.QPainter(canvas)
+    top = 0
+    if isinstance(crest, QtGui.QPixmap) and not crest.isNull():
+        top = min(crest.height(), size // 2)
+        painter.drawTiledPixmap(QtCore.QRectF(0, 0, size, top), crest)
+    painter.drawTiledPixmap(QtCore.QRectF(0, top, size, size - top), fill)
+    painter.end()
+    return QtGui.QPixmap.fromImage(canvas)
 
 
 def _isBlank(image):

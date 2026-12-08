@@ -331,26 +331,49 @@ check('"Do nothing" keeps it still', still.at(50)[:2] == (0, 0) and still.notes)
 
 # Paths: strictly straight, or curly through the same nodes
 area.pathdata = [{'id': 3, 'loops': False, 'nodes': [
-    {'x': 0, 'y': 0, 'speed': 2.0, 'delay': 0}, {'x': 64, 'y': 0, 'speed': 1.0, 'delay': 10},
-    {'x': 64, 'y': 64, 'speed': 1.0, 'delay': 0}]}]
+    {'x': 0, 'y': 0, 'speed': 2.0, 'accel': 9.0, 'delay': 0}, {'x': 64, 'y': 0, 'speed': 1.0, 'accel': 9.0, 'delay': 10},
+    {'x': 64, 'y': 64, 'speed': 1.0, 'accel': 9.0, 'delay': 0}]}]
 strict = MP.PathMotion(spr(100, Path_ID=3, Move_strictly=1), area)
 curly = MP.PathMotion(spr(100, Path_ID=3), area)
-near = lambda a, b: abs(a[0] - b[0]) < 1e-6 and abs(a[1] - b[1]) < 1e-6
-check('strict paths move in straight lines between nodes',
-      near(strict.at(16), (32, 0)) and near(strict.at(40), (64, 0)) and near(strict.at(74), (64, 32)),
-      [strict.at(f) for f in (16, 40, 74)])
-route = [curly.at(f)[:2] for f in range(0, 160)]
-check('curly paths still reach every node, but bend between them',
-      any(near(p, (64, 0)) for p in route) and any(near(p, (64, 64)) for p in route)
-      and any(abs(y) > 0.5 for x, y in route if 32 < x < 63.9))
+near = lambda a, b: abs(a[0] - b[0]) < 1e-4 and abs(a[1] - b[1]) < 1e-4
+# Game rules (sub_607D8460): the speed is the target node's, a node's delay is in frames
+check('strict paths move in straight lines between nodes, at the next node\'s speed, waiting its delay',
+      near(strict.at(32), (32, 0)) and near(strict.at(64), (64, 0)) and near(strict.at(70), (64, 0))
+      and near(strict.at(107), (64, 32)), [strict.at(f) for f in (32, 64, 70, 107)])
+wide = types.SimpleNamespace(pathdata=[{'id': 5, 'loops': False, 'nodes': [
+    {'x': 0, 'y': 0, 'speed': 1.0, 'accel': 9.0, 'delay': 0}, {'x': 320, 'y': 0, 'speed': 1.0, 'accel': 9.0, 'delay': 0},
+    {'x': 320, 'y': 320, 'speed': 1.0, 'accel': 9.0, 'delay': 0}]}])
+curly = MP.PathMotion(spr(100, Path_ID=5), wide)
+route = [curly.at(f)[:2] for f in range(0, 3400)]
+turns = [_math.atan2(b[1] - a[1], b[0] - a[0]) for a, b in zip(route, route[1:]) if a != b]
+check('curly paths turn at most 0.55 degrees a frame (sub_60832424), so they swing wide of the corner and still arrive',
+      sorted(abs((y - x + _math.pi) % (2 * _math.pi) - _math.pi) for x, y in zip(turns, turns[1:]))[-9] < _math.radians(0.56)
+      and max(x for x, y in route) > 330 and any(near(p, (320, 320)) for p in route))
+still = MP.PathMotion(spr(100, Path_ID=4), types.SimpleNamespace(pathdata=[{'id': 4, 'loops': False, 'nodes': [
+    {'x': 0, 'y': 0, 'speed': 1.0, 'accel': 0.0, 'delay': 0}, {'x': 64, 'y': 0, 'speed': 1.0, 'accel': 0.0, 'delay': 0}]}]))
+check('a path whose accelerations are all 0 never moves (as in the game), and says so',
+      still.at(100)[:2] == (0, 0) and still.notes)
 sine = MP.PathMotion(spr(100, Path_ID=3, Move_strictly=1, Sine_effect_strength=2, Sine_effect_speed=8), area)
-check('the sine effect wobbles vertically by its strength', 0 < max(abs(sine.at(f)[1]) for f in range(0, 30)) <= 8.0001)
+check('the sine effect wobbles vertically by its strength * 8 units',
+      15 < max(abs(sine.at(f)[1]) for f in range(0, 60)) <= 16.0001)
 
 # Rotation: the same formulas as the editor's own pivotal rotation preview
 sway = spr(68, raw=bytes([0, 0, 0x03, 0, 0x02, 0, 0, 0x45, 0, 0, 0, 0]))
 m = MP.SwayMotion(sway, area)
 expected = lambda f: -45 + _math.cos(_math.radians(0x3 * 22.5 + 90 - f * (5 / 0x800) * 360)) * (4 * 22.5) * 0.5
 check('swaying matches the editor formula', all(abs(m.at(f)[2] - expected(f)) < 1e-9 for f in (0, 17, 300)))
+# 116 sets itself up through the pendulum's second setup: middle rotation from nybble 8, reversed from the 8 bit of nybble 9
+sway116 = spr(116, raw=bytes([0, 0, 0x03, 0x05, 0x82, 0, 0, 0x45, 0, 0, 0, 0]))
+m = MP.SwayMotion(sway116, area)
+expected116 = lambda f: -5 * 22.5 + _math.cos(_math.radians(0x3 * 22.5 + 90 + 180 - f * (5 / 0x800) * 360)) * (4 * 22.5) * 0.5
+check('path-controlled swaying reads nybble 8 for its middle and the 8 bit of nybble 9 for reversed',
+      all(abs(m.at(f)[2] - expected116(f)) < 1e-9 for f in (0, 17, 300)))
+plain68 = MP.SwayMotion(spr(68, raw=bytes([0, 0, 0x03, 0x05, 0x80, 0, 0, 0x45, 0, 0, 0, 0])), area)
+check('68 keeps its own bits: nybble 10 for the middle, the 1 bit of nybble 9 for reversed',
+      abs(plain68.at(0)[2] - _math.cos(_math.radians(0x3 * 22.5 + 90)) * 2 * 22.5) < 1e-9)
+# 214/484 delay: the game's lookup table, not a multiple (word_60B08698)
+check('step-spin delay follows the game table',
+      [MP.StepSpinMotion(spr(214, Delay=v), area).delay for v in (0, 9, 12, 13, 15)] == [30, 30, 45, 60, 120])
 spin = spr(69, raw=bytes([0, 0, 0x20, 0x01, 0, 0, 0, 0x03, 0, 0, 0, 0]))  # start 45 deg, mode 1, speed index 3
 m = MP.SpinMotion(spin, area)
 check('spinning matches the game speed table',
@@ -361,7 +384,7 @@ pivot = spr(118, raw=bytes([0, 0, 0, 0x01, 0, 0, 0, 0x03, 0, 0, 0x09, 0x0B]))
 mover = spr(100, Path_ID=3, Move_strictly=1, Movement_ID=0x0B)
 area.sprites = [pivot, mover]
 m = MP.PathPivot(pivot, area)
-check('path-controlled pivots rotate while following their path', near(m.at(16), (32, 0)) and m.at(16)[2] != 0)
+check("path-controlled pivots rotate while following their path", near(m.at(32), (32, 0)) and m.at(32)[2] != 0, m.at(32))
 
 # Bolt: each object uses its own direction and distance multiplier
 bolt = spr(238, Distance=2, Bolt_ID=4)

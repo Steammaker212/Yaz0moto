@@ -324,6 +324,53 @@ check('patches/<patch>/icons/<id>.png is used when an actor has no sprite image'
 icon8 = spriteicons.spriteIcon(8, 48)
 check('otherwise the Bowser face is drawn', not icon8.isNull() and QtGui.QColor(icon8.toImage().pixel(24, 20)).alpha() > 0)
 
+# Sprite images drawn by auxiliary images (Bulber, Boo), liquids filling their zone, and
+# images reading all 12 bytes of their data all have icons
+from yaz0moto import spritelib as SLib
+
+
+def _pixmap(color):
+    pix = QtGui.QPixmap(16, 16)
+    pix.fill(QtGui.QColor(color))
+    return pix
+
+
+class _AuxOnly(SLib.SpriteImage):
+    def __init__(self, parent):
+        super().__init__(parent, 3.75)
+        self.spritebox.shown = False
+        self.aux.append(SLib.AuxiliaryImage(parent, 0, 0))
+        picture = QtGui.QPixmap(int(globals.TileWidth), int(globals.TileWidth))
+        picture.fill(QtGui.QColor('#ff00ff'))
+        self.aux[0].setImage(picture, 0, 0)
+
+
+class _Liquid(SLib.SpriteImage):
+    def __init__(self, parent):
+        super().__init__(parent, 3.75)
+        self.crest, self.mid = _pixmap('#ffffff'), _pixmap('#0000ff')
+
+    def dataChanged(self):
+        self.parent.scene().update()  # liquids redraw their zone
+
+
+class _ReadsAll(SLib.SpriteImage_Static):
+    def __init__(self, parent):
+        super().__init__(parent, 3.75, _pixmap('#00ffff') if parent.spritedata[11] == 0 else None)
+
+
+classes = {7: _AuxOnly, 8: _Liquid, 9: _ReadsAll}
+for c in classes.values():
+    c.loadImages = staticmethod(lambda: None)
+realClasses = globals.gamedef.getImageClasses
+globals.gamedef.getImageClasses = lambda: classes
+colour = lambda t: QtGui.QColor(spriteicons._spriteImage(t, 48).toImage().pixel(24, 24)).name()     if spriteicons._spriteImage(t, 48) is not None else None
+check('an actor drawn by an auxiliary image has it as its icon', colour(7) == '#ff00ff')
+check('a liquid icon is a square of it', colour(8) == '#0000ff')
+check('icons are drawn with data as long as placed actors (12 bytes)', colour(9) == '#00ffff')
+globals.gamedef.getImageClasses = realClasses
+spriteicons.clearCache()
+
 data7 = bytes.fromhex('0000 0010 0000 0000 0000 0001')
 blue = QtGui.QPixmap(20, 20)
 blue.fill(QtGui.QColor('#0000FF'))

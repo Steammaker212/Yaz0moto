@@ -27,6 +27,7 @@ if not hasattr(QtWidgets.QGraphicsItem, 'ItemSendsGeometryChanges'):
 
 from . import globals
 from . import spritelib as SLib
+from . import spritemodels
 from .bytes import to_bytes
 #from sprites import SpriteImage_LiquidOrFog
 from .tileset import RenderObject
@@ -1860,6 +1861,11 @@ class SpriteItem(LevelEditorItem):
 
             boundingRect |= QtCore.QRectF(0, 0, selectionWidth, selectionHeight)
 
+            # A game model (View > Show Game Models) can reach past the image
+            modelRect = spritemodels.spriteRect(self)
+            if modelRect is not None:
+                boundingRect = boundingRect | modelRect
+
         else:
             selectionWidth = selectionHeight = globals.TileWidth
 
@@ -2148,7 +2154,7 @@ class SpriteItem(LevelEditorItem):
         if globals.SpriteImagesShown or overrideGlobals:
             if self.iconReplacesImage:
                 self.drawIcon(painter, self.iconRect())
-            else:
+            elif not spritemodels.paintSprite(self, painter):
                 self.ImageObj.paint(painter)
 
             drawSpritebox = self.ImageObj.spritebox.shown

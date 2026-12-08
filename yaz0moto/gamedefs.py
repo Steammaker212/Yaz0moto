@@ -149,6 +149,7 @@ class MiyamotoGameDefinition:
             'spritelistdata': gdf(None, False),
             'spritenames': gdf(None, False),
             'spriteresources': gdf(None, False),
+            'spritemodels': gdf(None, False),
             'tilesets': gdf(None, False),
             'tileset1': gdf(None, False),
         }
@@ -335,6 +336,44 @@ class MiyamotoGameDefinition:
             folders.append(fallback)
 
         return folders
+
+    def ActorModelFolders(self):
+        """
+        The existing folders holding actor models, most specific (mods) first: Deluxe's
+        "Model" folder next to each "Course" folder; Wii U's "actor" folder next to each
+        course folder, then content/Common/actor. Last, the ones around the base game
+        folder set for backgrounds (Preferences > Background Preview), since a mod only
+        ships the models it changed. Models can also be in the folders' packs (see
+        spritemodels).
+        """
+        folders = []
+
+        def add(folder):
+            if folder and os.path.isdir(folder) and folder not in folders:
+                folders.append(folder)
+
+        for path in reversed(self.GetGamePaths()):
+            if not path:
+                continue
+            parent = os.path.dirname(os.path.normpath(path))
+            if self.isDX:
+                add(os.path.join(parent, 'Model'))
+            else:
+                add(os.path.join(parent, 'actor'))
+                add(os.path.join(os.path.dirname(parent), 'Common', 'actor'))
+
+        # The background fallback is romfs/Model (Deluxe) or content/Common/distant_view
+        fallback = ResolveDistantViewFolder(setting(DistantViewFallbackSetting(self.isDX), '') or '', self.isDX)
+        if fallback:
+            add(fallback if self.isDX else os.path.join(os.path.dirname(fallback), 'actor'))
+
+        return folders
+
+    def ActorModelFileName(self, name):
+        """
+        The file name of actor model archive <name> for this game's platform
+        """
+        return ('%s.Nin_NX_NVN.szs' if self.isDX else '%s.szs') % name
 
     def DistantViewFileName(self, name):
         """

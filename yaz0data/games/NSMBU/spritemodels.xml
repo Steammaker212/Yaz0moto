@@ -1,0 +1,329 @@
+<?xml version="1.0"?>
+<!--
+Game models for actors (View > Show Game Models), Wii U and Deluxe alike.
+
+    id       actor IDs: "0", "2-5" or "45,47"
+    archive  the model archive: Deluxe romfs/Model/<archive>.Nin_NX_NVN.szs, Wii U
+             content/Common/actor/<archive>.szs, or the same name in the resident actor
+             packs (Deluxe Pack/jyotyuActorPack.pack and Pack/cobPack.pack, Wii U
+             actor/jyotyuActorPack.szs). spriteresources.xml lists what each actor loads.
+    model    the model in the archive's BFRES (default: the archive's name)
+    anim     the skeletal animation played when animating (default: none)
+    x, y     where the model's origin goes, in level units (16 per tile) from the top-left
+             corner of the actor's tile, Y going down (default: 8, 16, the bottom middle)
+    rotX, rotY, rotZ  turns in degrees (rotY -45: facing left, as walking enemies start)
+    scale    size (default 1: model units are level units)
+    spin     degrees per game frame (60 per second) the model turns about Y (coins)
+    texture  other textures of the model to use instead, "used:instead,used:instead" (another colour)
+    reflect  textures the game's shader looks up by the surface's direction (a shiny reflection,
+             like coins) instead of the model's UVs, "name,name"
+    ambient  light added to the light map's, for materials the game also lights by the scene
+             (default 0; the wings' shader adds its lit material colour)
+    optional the actor's name: its model is drawn only if turned on in Preferences > Game Models
+             (Monty Mole hides in the ground in the game; its model stands in the open)
+    hide     textures whose meshes aren't drawn, "name,name" (a Wiggler's angry head: the game shows one)
+    opaque   textures whose alpha is a mask for the game's shader, not transparency (Bowser's irises)
+    decal    "texture:base": the texture drawn over another of its material by its alpha (Bramball's face)
+    gain     colours the game's shader scales, "texture:factor" or "texture:red/green/blue" (Lava Bubble x2)
+    opacity  see-through layers, "texture:amount" (the Jellybeam's bell, 0.35)
+    onTop    textures drawn over the rest of the model (eyes the game pushes out of the body)
+    mix      textures whose colour blends between the material's two tints, as on backgrounds (Water Ball)
+    pingpong 1: the animation plays forward then back (Clampy opens and closes)
+    sway     "distance,frames,phase,rise": slides side to side and bobs (what the game moves itself)
+    animArchive  the archive anim is in, when it isn't the model's (Bowser: koopa_model, koopa)
+    still    bones the animation leaves in their rest pose, "bone,bone" (the game poses them itself)
+    emerge   pipe actors: game frames "out,going in,hidden,coming out" of their cycle in and out
+             of their pipe (Piranha Plants: 120,24,72,24, timed from the game). The model is cut
+             at its origin (the pipe's mouth) and sinks into the pipe while animating.
+
+Only idle animations are used here: never death, damage or other one-off reactions (their
+colour animations are left out too).
+
+    <when byte="5" mask="0x01" value="1" ... /> inside an entry changes the attributes it sets
+    for actors whose sprite data byte (0-based), ANDed with mask (default 0xFF), equals value.
+    Every matching <when> applies, in order. min="n" instead of value matches when the masked byte
+    is at least n. <part>s inside a <when> are added to the actor's (a taller Pokey's segments).
+
+    <part archive="wing" anim="wing_kuri" bone="jnt_wing" /> inside an entry draws another model
+    (archive, model, anim, texture, reflect as above) on a bone of the actor's model, like wings.
+
+Mods can add a spritemodels.xml of their own: its entries replace these.
+Actors with no entry here (or whose model isn't found) keep their usual image.
+-->
+<spritemodels>
+    <!-- Ordered by how often actors appear in the game's levels. -->
+
+    <!-- Coins -->
+    <sprite id="65,66,87,149,279,326,328,496,663" archive="obj_coin" spin="3" reflect="obj_coin"  y="8" />
+    <sprite id="49"     archive="obj_coin" model="obj_coin_red" spin="3" reflect="obj_coin_red"  y="8" />
+    <sprite id="167"    archive="obj_coin" model="obj_coin_blue" spin="3" reflect="obj_coin_blue"  y="8" />
+    <sprite id="45,47,480"  archive="star_coin" model="star_coinA" reflect="star_coinA_body"  x="16" y="16" />
+
+    <!-- Enemies -->
+    <sprite id="0,437,438"      archive="kuribo"    anim="walk"  rotY="-45"  />
+    <sprite id="1"      archive="kuribo"    anim="walk"  rotY="-45">
+        <part archive="wing" anim="wing_kuri" bone="jnt_wing" ambient="0.6" />
+    </sprite>
+    <sprite id="19,55"  archive="nokonokoA" anim="walkA" rotY="-45">
+        <when byte="5" mask="0x01" value="1" texture="nokonoko.1:nokonoko.2,nokonoko_shell.1:nokonoko_shell.2" />
+        <when byte="4" mask="0x0F" value="2" rotY="45" />
+        <when byte="5" mask="0x10" value="0x10" model="nokonoko_shell" anim="" rotY="0" />
+    </sprite>
+    <sprite id="20,21"  archive="nokonokoA" anim="flyA"  rotY="-45" x="9">
+        <part archive="wing" anim="wing_pata" bone="skl_root_shell" ambient="0.6" />
+        <when byte="5" mask="0x01" value="1" texture="nokonoko.1:nokonoko.2" />
+    </sprite>
+    <sprite id="22"     archive="met"       anim="walk"  rotY="-45"  />
+    <sprite id="23"     archive="togezo"    anim="walk"  rotY="-45"  />
+    <sprite id="24"     archive="togezo"    anim="walk"  rotY="-45" rotZ="180" y="0" />
+    <sprite id="164"    archive="bombhei"   anim="walk"  rotY="-45"  />
+    <sprite id="481"    archive="musasabi"  anim="run"   rotY="-45">
+        <when byte="5" mask="0x10" value="0x10" anim="glide" x="5.5" y="17.5" />
+        <when byte="5" mask="0x03" value="2" rotY="45" />
+    </sprite>
+    <sprite id="218,220"    archive="teresa" model="teresaA" anim="wait" rotY="-30"  x="10" y="17.5" scale="1.25" />
+    <sprite id="137"    archive="karon"     anim="walk"  rotY="-45" x="7" />
+    <sprite id="443"    archive="met_hone"  anim="walk"  rotY="-45" />
+    <sprite id="63"     archive="pakkun_walk" anim="walk" rotY="-45"  scale="1.38" />
+    <sprite id="204,357" archive="chorobon" anim="run" x="6.5" y="8">
+        <when byte="4" mask="0x01" value="1" scale="2" />
+    </sprite>
+    <sprite id="86,695,713"     archive="unizo"     anim="wait"  x="16" />
+    <sprite id="99"     archive="unizoBig"  anim="wait"  y="8" />
+    <sprite id="101,114,615"    archive="pukupuku"  anim="swim" rotY="-60"  y="8" />
+    <sprite id="120"    archive="pukupuku_toge" anim="swim" rotY="-60"  x="7" y="10.5" />
+    <sprite id="472"    archive="kuriboBig" anim="walk"  rotY="-45"  />
+    <sprite id="595"    archive="kakibo"    anim="walk"  rotY="-45"  x="10" />
+    <sprite id="76"     archive="bros"      anim="walk"  rotY="-45"  y="20.5" />
+    <sprite id="247"    archive="kuribo_iga" anim="walk" rotY="-45"  />
+    <sprite id="255"    archive="kuriboMini" anim="walk" rotY="-45"  />
+    <sprite id="471"    archive="kuribo"    anim="walk"  rotY="-45"  scale="1.76" />
+    <sprite id="476"    archive="nokonokoBig" anim="walkA" rotY="-45"  x="3.5" scale="2.08" />
+    <sprite id="606"    archive="met"       anim="walk"  rotY="-45"  x="16" y="32" scale="2" />
+    <sprite id="447,352"    archive="met_toge"  anim="walk"  rotY="-45"  x="9" />
+    <sprite id="261,652"    archive="met_pata"  anim="wait"  rotY="-45"  x="18.5" y="19.5" scale="1.32" />
+    <sprite id="262"    archive="met_pataBig" anim="wait" rotY="-45"  x="-0.5" y="-25" />
+    <sprite id="138"    archive="karon"     anim="walk"  rotY="-45" scale="1.49" />
+    <sprite id="219"    archive="teresa" model="teresaA" anim="wait" rotY="-30"  x="16" y="34" scale="6.37" />
+    <sprite id="113"    archive="pukupuku"  anim="swim" rotY="-60"  y="8" scale="1.5" />
+    <sprite id="129"    archive="pukupuku"  anim="swim" rotY="-60"  x="5.5" />
+    <sprite id="57"     archive="fishbone" anim="swim" rotY="-60"  x="13" y="8" scale="1.17" />
+    <sprite id="313,322"    archive="gesso"     anim="wait"  y="8" />
+    <sprite id="180,181,651"    archive="gabon" anim="wait" rotY="-45"  />
+    <sprite id="67"     archive="basabasa" model="basabasa_wait" anim="wait"  rotZ="180" y="0" />
+    <sprite id="74"     archive="kanibo" anim="wait_L" x="-7">
+        <when byte="4" mask="0x01" value="1" texture="kanibo:kanibo.1" />
+        <when byte="5" mask="0x01" value="1" anim="wait_R" />
+    </sprite>
+    <sprite id="51"     archive="choropoo" anim="walk" rotY="-45"  y="18" scale="1.18" optional="Monty Mole" />
+    <sprite id="64,682" archive="pakkun_water" anim="foo" x="8" y="21.5">
+        <part archive="pakkun_water" model="pakkun_water_ball" at="0.5,138.5,0" />
+    </sprite>
+    <sprite id="320"    archive="crasher" anim="walk" rotY="-45"  />
+    <sprite id="409,641" archive="wanwan" anim="wait" x="22.5" y="1.5" rotY="-70">
+        <!-- its post, the chain wound round it, and the links up to the Chomp -->
+        <part archive="wanwan" model="wanwan_kui" at="4.4,2,-13.4" />
+        <part archive="wanwan" model="wanwan_chain_ring" at="4.4,-16,-16.4" />
+        <part archive="wanwan" model="wanwan_chainB" at="-1,-1.3,-5.1" rotX="-84" />
+        <part archive="wanwan" model="wanwan_chainA" at="0.5,-4.8,-5.5" rotX="-84" />
+        <part archive="wanwan" model="wanwan_chainB" at="1.8,-8.2,-5.9" rotX="-84" />
+        <part archive="wanwan" model="wanwan_chainA" at="3.3,-11.7,-6.3" rotX="-84" />
+    </sprite>
+    <sprite id="175"    archive="mecha_koopa" anim="walk" rotY="-45"  />
+    <sprite id="441"    archive="seichan" anim="wait" rotY="-30"  x="9.5" />
+    <sprite id="334"    archive="penguin2" model="penguin" anim="fly" rotY="-45"  x="5">
+        <part archive="penguin2" model="penguin_glasses" bone="glasses_point" />
+    </sprite>
+
+    <!-- Pipe Piranha Plants (also the rotation-controlled ones) chomp at the mouth of their
+         pipe and go in and out of it; the fire and ice ones aim from it -->
+    <!-- More enemies and bosses (asked for), placed against their images in the editor -->
+    <sprite id="259"    archive="pakkun_black" anim="attack" rotY="-90" />
+    <sprite id="552"    archive="pakkun_black" anim="attack" rotY="-90">
+        <when byte="3" mask="0xF0" value="0x10" rotZ="-22.5" x="5" y="15.5" />
+        <when byte="3" mask="0xF0" value="0x20" rotZ="-45" x="2.5" y="13.5" />
+        <when byte="3" mask="0xF0" value="0x30" rotZ="-67.5" x="0.5" y="11" />
+        <when byte="3" mask="0xF0" value="0x40" rotZ="-90" x="0" y="8" />
+        <when byte="3" mask="0xF0" value="0x50" rotZ="-112.5" x="0.5" y="5" />
+        <when byte="3" mask="0xF0" value="0x60" rotZ="-135" x="2.5" y="2.5" />
+        <when byte="3" mask="0xF0" value="0x70" rotZ="-157.5" x="5" y="0.5" />
+        <when byte="3" mask="0xF0" value="0x80" rotZ="-180" x="8" y="0" />
+        <when byte="3" mask="0xF0" value="0x90" rotZ="-202.5" x="11" y="0.5" />
+        <when byte="3" mask="0xF0" value="0xA0" rotZ="-225" x="13.5" y="2.5" />
+        <when byte="3" mask="0xF0" value="0xB0" rotZ="-247.5" x="15.5" y="5" />
+        <when byte="3" mask="0xF0" value="0xC0" rotZ="-270" x="16" y="8" />
+        <when byte="3" mask="0xF0" value="0xD0" rotZ="-292.5" x="15.5" y="11" />
+        <when byte="3" mask="0xF0" value="0xE0" rotZ="-315" x="13.5" y="13.5" />
+        <when byte="3" mask="0xF0" value="0xF0" rotZ="-337.5" x="11" y="15.5" />
+    </sprite>
+    <sprite id="298"    archive="shell_fish" anim="open" pingpong="1" x="7" y="17">
+        <when byte="5" mask="0x0F" value="1"><part archive="star_coin" model="star_coinA" reflect="star_coinA_body" at="0,8,0" /></when>
+        <when byte="5" mask="0x0F" value="2"><part archive="obj_coin" reflect="obj_coin" at="0,8,0" /></when>
+    </sprite>
+    <sprite id="276"    archive="kurage" anim="wait" opacity="kurage_body_outside:0.35" y="7" />
+    <sprite id="565"    archive="woochan" anim="wait" mix="LavaSun" gain="LavaSun:1.6/1.2/1" rotY="-40" y="173.5" />
+    <sprite id="337"    archive="bakubaku" anim="swim" rotY="-60" x="2" y="16" scale="1.3" />
+    <sprite id="53"     archive="fugu" anim="swim" rotY="-60" y="8" />
+    <sprite id="229,716" archive="huhu" anim="wait" />
+    <sprite id="119"    archive="jugem" anim="wait" rotY="-30" x="6" y="18">
+        <part archive="jugem" model="cloud" anim="cloud_wait" at="0,4,0" />
+    </sprite>
+    <sprite id="251"    archive="obj_waterfloat" model="obj_waterfloat01" anim="obj_waterfloat01" mix="obj_waterfloat03,obj_waterfloat04" opacity="obj_waterfloat03:0.75,obj_waterfloat04:0.75" sway="0,150,180,4" y="8">
+        <!-- its water flows (the game's texture animation, no turning); it drifts the way its
+             settings move it: up and down or left and right, starting down or right (nybble
+             10 flips that) -->
+        <when byte="4" mask="0xF0" value="0x10" model="obj_waterfloat03" anim="obj_waterfloat03" />
+        <when byte="4" mask="0xF0" value="0x20" model="obj_waterfloat02" anim="obj_waterfloat02" />
+        <when byte="4" mask="0x0F" value="0x01" sway="0,150,0,4" />
+        <when byte="5" mask="0x0F" value="0x01" sway="4,150,0,0">
+            <when byte="4" mask="0x0F" value="0x01" sway="4,150,180,0" />
+        </when>
+    </sprite>
+    <sprite id="85,640" archive="keronpa" anim="wait" y="8" />
+    <sprite id="270"    archive="bilikyu" anim="body_stop" x="9" y="8">
+        <!-- its sparks: the Bowser Amp's electricity, without the Bowser Amp, centred on it -->
+        <part archive="densen" model="densen" anim="densen_wait00" hide="densen_koopa00" at="0,2.2,0" />
+        <when byte="4" mask="0x0F" value="1" scale="2" />
+    </sprite>
+    <sprite id="187"    archive="mouse" anim="walk" rotY="45" x="6.5">
+        <when byte="5" mask="0x0F" value="1" rotY="-45" x="9.5" />
+    </sprite>
+    <sprite id="504,33,58" archive="gorogoro" x="16" y="16" />
+    <sprite id="505,34,659" archive="gorogoro" model="gorogoroL" y="18.5" />
+    <sprite id="382,442,488,638,568" archive="unabon" model="unabon_S" anim="unabon_S_swim" rotY="-90" x="23.5">
+        <when byte="3" mask="0xF0" value="0x10" rotY="90" x="-7.5" />
+        <when byte="5" mask="0x0F" min="1" model="unabon" anim="unabon_swim" x="41">
+            <when byte="3" mask="0xF0" value="0x10" x="-25" />
+        </when>
+    </sprite>
+    <sprite id="593,626,661" archive="KK" anim="wait" rotY="-45" y="17" scale="1.35" />
+    <sprite id="406"    archive="boss_KK" anim="wait" rotY="-45" scale="1.35" />
+    <sprite id="321"    archive="ankou" anim="swim" rotY="60" x="0" y="11.5">
+        <when byte="4" mask="0xF0" value="0x10" rotY="-60" />
+    </sprite>
+    <sprite id="379,387,394" archive="torpedo" anim="search" rotY="-90" x="0" y="0" scale="1.5">
+        <when byte="4" mask="0x0F" value="2" rotY="90" />
+    </sprite>
+    <sprite id="125"    archive="killer" rotY="90" sway="0,60,0,1.5">
+        <when byte="5" mask="0x0F" value="1" rotY="-90" />
+    </sprite>
+    <sprite id="249,702" archive="hanachan" model="hanachan_head" anim="walk_normal_head" hide="hanachan_head_angly" rotY="-90" x="11.5">
+        <part archive="hanachan" model="hanachan_body" anim="walk_normal_body" at="0,0,-13" />
+        <part archive="hanachan" model="hanachan_body" anim="walk_normal_body" at="0,0,-26" />
+        <part archive="hanachan" model="hanachan_body" anim="walk_normal_body" at="0,0,-39" />
+        <part archive="hanachan" model="hanachan_body" anim="walk_normal_body" at="0,0,-52" />
+    </sprite>
+    <sprite id="301"    archive="hanachan_big" model="hanachan_big_head" anim="walk_normal_head" hide="hanaB_head_angly" rotY="-90">
+        <part archive="hanachan_big" model="hanachan_big_body" anim="walk_normal_body" at="0,0,-28" />
+        <part archive="hanachan_big" model="hanachan_big_body" anim="walk_normal_body" at="0,0,-56" />
+        <part archive="hanachan_big" model="hanachan_big_body" anim="walk_normal_body" at="0,0,-84" />
+        <part archive="hanachan_big" model="hanachan_big_body" anim="walk_normal_body" at="0,0,-112" />
+        <when byte="5" mask="0xF0" value="0x10" rotY="90" />
+    </sprite>
+    <sprite id="351"    archive="sanbo" model="sanbo_body" y="7">
+        <part archive="sanbo" model="sanbo_body" at="0,16,0" sway="1.5,90,50" />
+        <when byte="5" mask="0x0F" value="0"><part archive="sanbo" model="sanbo_head" at="0,32,0" sway="1.5,90,100" /></when>
+        <when byte="5" mask="0x0F" value="1"><part archive="sanbo" model="sanbo_head" at="0,48,0" sway="1.5,90,150" /></when>
+        <when byte="5" mask="0x0F" value="2"><part archive="sanbo" model="sanbo_head" at="0,64,0" sway="1.5,90,200" /></when>
+        <when byte="5" mask="0x0F" value="3"><part archive="sanbo" model="sanbo_head" at="0,80,0" sway="1.5,90,250" /></when>
+        <when byte="5" mask="0x0F" value="4"><part archive="sanbo" model="sanbo_head" at="0,96,0" sway="1.5,90,300" /></when>
+        <when byte="5" mask="0x0F" value="5"><part archive="sanbo" model="sanbo_head" at="0,112,0" sway="1.5,90,350" /></when>
+        <when byte="5" mask="0x0F" value="6"><part archive="sanbo" model="sanbo_head" at="0,128,0" sway="1.5,90,400" /></when>
+        <when byte="5" mask="0x0F" value="7"><part archive="sanbo" model="sanbo_head" at="0,144,0" sway="1.5,90,450" /></when>
+        <when byte="5" mask="0x0F" value="8"><part archive="sanbo" model="sanbo_head" at="0,160,0" sway="1.5,90,500" /></when>
+        <when byte="5" mask="0x0F" value="9"><part archive="sanbo" model="sanbo_head" at="0,176,0" sway="1.5,90,550" /></when>
+        <when byte="5" mask="0x0F" min="1"><part archive="sanbo" model="sanbo_body" at="0,32,0" sway="1.5,90,100" /></when>
+        <when byte="5" mask="0x0F" min="2"><part archive="sanbo" model="sanbo_body" at="0,48,0" sway="1.5,90,150" /></when>
+        <when byte="5" mask="0x0F" min="3"><part archive="sanbo" model="sanbo_body" at="0,64,0" sway="1.5,90,200" /></when>
+        <when byte="5" mask="0x0F" min="4"><part archive="sanbo" model="sanbo_body" at="0,80,0" sway="1.5,90,250" /></when>
+        <when byte="5" mask="0x0F" min="5"><part archive="sanbo" model="sanbo_body" at="0,96,0" sway="1.5,90,300" /></when>
+        <when byte="5" mask="0x0F" min="6"><part archive="sanbo" model="sanbo_body" at="0,112,0" sway="1.5,90,350" /></when>
+        <when byte="5" mask="0x0F" min="7"><part archive="sanbo" model="sanbo_body" at="0,128,0" sway="1.5,90,400" /></when>
+        <when byte="5" mask="0x0F" min="8"><part archive="sanbo" model="sanbo_body" at="0,144,0" sway="1.5,90,450" /></when>
+        <when byte="5" mask="0x0F" min="9"><part archive="sanbo" model="sanbo_body" at="0,160,0" sway="1.5,90,500" /></when>
+        <when byte="4" mask="0x01" value="1" rotZ="180" y="13" />
+    </sprite>
+    <sprite id="75"     archive="bros" anim="walk" rotY="-45" texture="bros_all.0:bros_all.3" y="20.5" />
+    <sprite id="78"     archive="bros" anim="walk" rotY="-45" texture="bros_all.0:bros_all.2" y="20.5" />
+    <sprite id="79"     archive="bros" anim="walk" rotY="-45" texture="bros_all.0:bros_all.1" y="20.5" />
+    <sprite id="77"     archive="bros_mega" anim="walk" rotY="-45" />
+    <sprite id="579,580" archive="gabon_rock" anim="wait" rotY="-45" />
+    <sprite id="462"    archive="koopa_model" model="koopa" animArchive="koopa" anim="kp_wait" opaque="KoopaEyeBall" rotY="-45" scale="1.9" />
+    <sprite id="473"    archive="koopa_model" model="koopa" animArchive="koopa" anim="kp_wait" opaque="KoopaEyeBall" rotY="-45" scale="4.9" />
+    <sprite id="230"    archive="larry" anim="wait" rotY="-45" scale="1.2" />
+    <sprite id="296"    archive="lemmy" anim="wait" rotY="-45" scale="1.2" y="-10.5">
+        <part archive="lemmy" model="lemmy_ball" anim="demo_battleA_ball_wait" at="0,-10,0" />
+    </sprite>
+    <sprite id="368"    archive="morton" anim="wait" rotY="-45" scale="1.2" />
+    <sprite id="383"    archive="wendy" anim="wait" rotY="-45" scale="1.2" />
+    <sprite id="385"    archive="ludwig" anim="wait" rotY="-45" scale="1.2" />
+    <sprite id="389"    archive="roy" anim="wait" rotY="-45" scale="1.2" />
+    <sprite id="403"    archive="iggy" anim="wait" rotY="-45" scale="1.2" />
+
+    <!-- Asked for: more actors and bosses, placed against their images in the editor -->
+    <sprite id="127"    archive="killer" texture="killer.0:killer.1" rotY="90" sway="0,60,0,1.5">
+        <when byte="5" mask="0xF0" value="0x10" rotY="-90" />
+    </sprite>
+    <sprite id="408"    archive="KinopioMdl" model="KB_model" animArchive="KinopioAnm" anim="KB_wait" texture="player_body.0:player_body.6" x="1.5" y="0">
+        <part archive="KinopioMdl" model="KH_model" texture="player_head.0:player_head.6" bone="face_1" />
+        <when byte="5" mask="0x0F" value="1" rotY="45" />
+        <when byte="5" mask="0x0F" value="2" rotY="-45" />
+    </sprite>
+    <sprite id="336"    archive="ibaramushi" anim="wait_A_LmRm" decal="ibaramushi_face.0:ibaramushi_body" />
+    <sprite id="206,223,225,246,302" archive="bunbun" anim="wait" rotY="-30" scale="1.4" />
+    <sprite id="317"    archive="bunbun" anim="wait" rotY="-30" scale="1.4" />
+    <sprite id="35"     archive="obj_sea_wakame" anim="wait">
+        <when byte="5" mask="0x0F" value="0" scale="0.5" />
+        <when byte="5" mask="0x0F" value="1" scale="0.7" />
+        <when byte="5" mask="0x0F" value="2" scale="0.8" />
+        <when byte="5" mask="0x0F" value="3" scale="0.8" />
+    </sprite>
+    <sprite id="500,502" archive="densen" anim="densen_wait00" y="8" />
+    <!-- the car's face is a model of its own -->
+    <sprite id="399,433,558,392,459" archive="koopaJr_clown" anim="jc_wait" opacity="cover_env02:0.3">
+        <part archive="koopaJr_clown" model="koopaJr_clown_expression" anim="jc_wait" />
+        <part archive="koopaJr" anim="jcb_wait" at="0,8,0" />
+    </sprite>
+    <sprite id="477"    archive="koopaJr_clown" anim="jc_wait" opacity="cover_env02:0.3" rotY="-35">
+        <part archive="koopaJr_clown" model="koopaJr_clown_expression" anim="jc_wait" />
+        <part archive="koopaJr" anim="jcb_wait" at="0,8,0" />
+    </sprite>
+
+    <sprite id="143,243" archive="YoshiChibi_TexBubble" model="yoshichibi" anim="wait" rotY="-60" />
+    <sprite id="224"    archive="YoshiChibi_TexBalloon" model="yoshichibi" anim="wait" rotY="-60" />
+    <sprite id="365"    archive="YoshiChibi_TexLight" model="yoshichibi" anim="wait" rotY="-60" />
+
+    <!-- Nabbit is "shadowkun" in the game's files -->
+    <sprite id="451,413,601,654,657" archive="shadowkun" model="shadowkun" anim="wait00" rotY="-30">
+        <part archive="shadowkun" model="fukuro" anim="wait00" bone="fukuro_root" />
+    </sprite>
+
+    <sprite id="2,62"   archive="pakkun" anim="dokan_attack" still="hand_L,hand_R" emerge="120,24,72,24"  x="16" y="0" />
+    <sprite id="3,82"   archive="pakkun" anim="dokan_attack" still="hand_L,hand_R" rotZ="180" emerge="120,24,72,24"  x="16" y="32" />
+    <sprite id="4,83"   archive="pakkun" anim="dokan_attack" still="hand_L,hand_R" rotZ="90" emerge="120,24,72,24"  x="0" y="16" />
+    <sprite id="5,84"   archive="pakkun" anim="dokan_attack" still="hand_L,hand_R" rotZ="-90" emerge="120,24,72,24"  x="32" y="16" />
+    <sprite id="6,10"   archive="pakkun" anim="dokan_fire_wait" emerge="120,24,72,24"  x="16" y="0" />
+    <sprite id="362"   archive="pakkun" anim="dokan_fire_wait" emerge="120,24,72,24"  x="7" y="15" />
+    <sprite id="7,11"   archive="pakkun" anim="dokan_fire_wait" rotZ="180" emerge="120,24,72,24"  x="16" y="32" />
+    <sprite id="8,12"   archive="pakkun" anim="dokan_fire_wait" rotZ="90" emerge="120,24,72,24"  x="0" y="16" />
+    <sprite id="9,13"   archive="pakkun" anim="dokan_fire_wait" rotZ="-90" emerge="120,24,72,24"  x="32" y="16" />
+    <sprite id="550"    archive="pakkun" anim="dokan_attack" still="hand_L,hand_R" emerge="120,24,72,24"  x="0" y="-65" scale="2" />
+
+    <!-- Grounded Piranha Plants stay out, leaves spread on the ground (or ceiling) -->
+    <sprite id="14,698,712"     archive="pakkun" anim="attack" x="16" y="31.5">
+        <when byte="5" mask="0x0F" value="1" rotZ="180" x="15.5" y="9.5" />
+    </sprite>
+    <sprite id="15,16"  archive="pakkun" anim="fire_wait_up" x="16" y="32.5">
+        <when byte="5" mask="0x0F" value="1" rotZ="180" x="15" y="-7.5" />
+    </sprite>
+    <sprite id="17"     archive="pakkun" anim="attack" x="7" y="80.5" scale="2">
+        <when byte="5" mask="0x0F" value="1" rotZ="180" x="5" y="36.5" />
+    </sprite>
+    <sprite id="18"     archive="pakkun" anim="fire_wait_up" y="80.5" scale="2">
+        <when byte="5" mask="0x0F" value="1" rotZ="180" x="6.5" y="0" />
+    </sprite>
+
+    <!-- Blocks -->
+    <sprite id="152"    archive="block_pow"  />
+    <sprite id="154"    archive="obj_block" model="pata_block" anim="fly_normal"  x="9" y="5" />
+</spritemodels>

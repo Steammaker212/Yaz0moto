@@ -28,7 +28,9 @@ is the game's (see dvrender._ZoneCamera). Unlit, like the QPainter renderer, but
 a depth buffer, perspective-correct and repeating textures, and cut-outs.
 """
 
+import ctypes
 import math
+import sys
 from array import array
 
 from PyQt5 import QtCore, QtGui
@@ -47,12 +49,28 @@ varying vec2 vUV;
 varying vec3 vNormal;
 varying vec4 vColor;
 
+#ifdef SKIN_SLOTS
+// Skinned (actor) models: each vertex blends up to four of the skeleton's matrices
+// (dvrender.Skeleton.skinMatrices); uMVP and uBone then leave the bone out
+attribute vec4 aSkinIndex;
+attribute vec4 aSkinWeight;
+uniform mat4 uSkin[SKIN_SLOTS];
+#endif
+
 void main()
 {
+    vec4 pos = vec4(aPos, 1.0);
+    vec4 normal = vec4(aNormal, 0.0);
+#ifdef SKIN_SLOTS
+    mat4 skin = uSkin[int(aSkinIndex.x)] * aSkinWeight.x + uSkin[int(aSkinIndex.y)] * aSkinWeight.y
+              + uSkin[int(aSkinIndex.z)] * aSkinWeight.z + uSkin[int(aSkinIndex.w)] * aSkinWeight.w;
+    pos = skin * pos;
+    normal = skin * normal;
+#endif
     vUV = aUV;
-    vNormal = (uBone * vec4(aNormal, 0.0)).xyz;
+    vNormal = (uBone * normal).xyz;
     vColor = aColor;
-    gl_Position = uMVP * vec4(aPos, 1.0);
+    gl_Position = uMVP * pos;
 }
 """
 
@@ -68,6 +86,7 @@ uniform float uUseTev;
 uniform float uUseLight;
 uniform float uUseSpec;
 uniform float uSpecPower;
+uniform float uSpecByAlpha;    // 1: the specular map is masked by the colour texture's alpha (actors)
 uniform float uOpaque;
 uniform float uAlphaTest;      // 0 off, 1 keep alpha >= ref, 2 keep alpha <= ref
 uniform float uAlphaRef;
@@ -77,6 +96,9 @@ uniform vec4 uTev1;
 uniform vec4 uMatColor;
 uniform vec3 uTexRow0;         // the colour texture's (animated) UV transform
 uniform vec3 uTexRow1;
+uniform float uTexSphere;      // 1: the colour texture is a reflection, looked up by the normal
+uniform float uAmbient;        // light added to the light map's
+uniform float uTintMultiply;   // 1 (actors): tints multiply, not blend between two colours
 
 // Layered textures (clouds): a distortion texture warping the colour's UVs, and a
 // second warped colour layer blended in
@@ -85,6 +107,7 @@ uniform sampler2D uTex2;
 uniform sampler2D uInd2;
 uniform float uUseInd;
 uniform float uUseTex2;
+uniform float uDecal;         // 1: the colour is a decal over the second layer, by its alpha
 uniform float uUseInd2;
 uniform vec3 uIndRow0;
 uniform vec3 uIndRow1;
@@ -106,35 +129,53 @@ vec2 transform(vec3 row0, vec3 row1, vec2 uv)
 
 void main()
 {
+    // Light and reflection maps are looked up by the (view space) normal
+    vec3 n = normalize(vNormal);
+    vec2 sphere = vec2(n.x * 0.5 + 0.5, 0.5 - n.y * 0.5);
+
     // The distortion's strength is a guess: the material's value, toned down
-    vec2 uv = transform(uTexRow0, uTexRow1, vUV);
+    vec2 uv = transform(uTexRow0, uTexRow1, uTexSphere > 0.5 ? sphere : vUV);
     if (uUseInd > 0.5)
         uv += (texture2D(uInd, transform(uIndRow0, uIndRow1, vUV)).rg - 0.5) * uIndScale * 0.25;
     vec4 color = uUseTex > 0.5 ? texture2D(uTex, uv) : uColor;
+    float specMask = uSpecByAlpha > 0.5 ? color.a : uSpecPower;
 
     // The second layer blends in, but doesn't thin out what's already solid
     if (uUseTex2 > 0.5)
     {
-        vec2 uv2 = transform(uTex2Row0, uTex2Row1, vUV);
+        // A decal's base uses the second UV set, carried in the colour (see spritemodels.loadModel)
+        vec2 uv2 = transform(uTex2Row0, uTex2Row1, uDecal > 0.5 ? vColor.xy : vUV);
         if (uUseInd2 > 0.5)
             uv2 += (texture2D(uInd2, transform(uInd2Row0, uInd2Row1, vUV)).rg - 0.5) * uInd2Scale * 0.25;
         vec4 color2 = texture2D(uTex2, uv2);
-        color = vec4(mix(color.rgb, color2.rgb, 0.5), max(color.a, color2.a));
+        if (uDecal > 0.5)
+            color = vec4(mix(color2.rgb, color.rgb, color.a), max(color.a, color2.a));
+        else
+            color = vec4(mix(color.rgb, color2.rgb, 0.5), max(color.a, color2.a));
     }
-    vec3 n = normalize(vNormal);
-    vec2 sphere = vec2(n.x * 0.5 + 0.5, 0.5 - n.y * 0.5);
     vec3 light = uUseLight > 0.5 ? texture2D(uLight, sphere).rgb : vec3(1.0);
+    light = min(light + uAmbient, 1.0);
 
     // Tinted materials blend between their two colours by the texture, shaded by the
     // light map (so it picks the colour instead of darkening the result); untextured
     // ones by the light map alone
-    if (uUseTev > 0.5)
+    if (uTintMultiply > 0.5)
+    {
+        // Actors' shaders: lit materials are texture x light x tint colour 0; unlit
+        // ones (glowing eyes) texture x tint colour 1. A black tint is one the
+        // material's shader doesn't use (the Jellybeam's glowing body)
+        if (uUseLight > 0.5)
+            color.rgb *= light * (dot(uTev0.rgb, vec3(1.0)) > 0.0 ? uTev0.rgb : vec3(1.0));
+        else if (uUseTev > 0.5)
+            color.rgb *= dot(uTev1.rgb, vec3(1.0)) > 0.0 ? uTev1.rgb : vec3(1.0);
+    }
+    else if (uUseTev > 0.5)
         color.rgb = mix(uTev1.rgb, uTev0.rgb, (uUseTex > 0.5 ? color.rgb : vec3(1.0)) * light);
     else
         color.rgb *= light;
-    color *= uMatColor * vColor;
+    color *= uMatColor * (uDecal > 0.5 ? vec4(1.0) : vColor);
     if (uUseSpec > 0.5)
-        color.rgb += texture2D(uSpec, sphere).rgb * uSpecPower;
+        color.rgb += texture2D(uSpec, sphere).rgb * specMask;
 
     if (uAlphaTest > 1.5 ? color.a > uAlphaRef : (uAlphaTest > 0.5 && color.a < uAlphaRef))
         discard;
@@ -154,7 +195,15 @@ GL_DEPTH_TEST = 0x0B71
 GL_BLEND = 0x0BE2
 GL_SCISSOR_TEST = 0x0C11
 GL_CULL_FACE = 0x0B44
+GL_CW = 0x0900
+GL_CCW = 0x0901
+GL_BGRA = 0x80E1
+GL_UNSIGNED_BYTE = 0x1401
+
+# Turns pictures upside down: drawn this way, GL's bottom-up rows read back top-down
+_FLIP_Y = QtGui.QMatrix4x4(1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 GL_LEQUAL = 0x0203
+GL_ALWAYS = 0x0207
 GL_ZERO = 0
 GL_ONE = 1
 GL_SRC_ALPHA = 0x0302
@@ -182,15 +231,44 @@ _BLEND_FACTORS = {
 
 _FAR = 80000.0
 
-# Floats per vertex: position (3), UV (2), normal (3), colour (4)
+# Floats per vertex: position (3), UV (2), normal (3), colour (4); skinned models add
+# skinning matrix indices (4) and weights (4)
 _VERTEX_FLOATS = 12
+_SKINNED_FLOATS = 20
 
 
-def buildArrays(meshes):
+def _skinning(mesh):
+    """
+    Per vertex of a mesh, the (indices, weights) of the four skinning matrices it
+    blends (dvrender.Skeleton.skinMatrices)
+    """
+    skeleton, count = mesh.skeleton, len(mesh.positions)
+    if skeleton is None or not mesh.skinCount:
+        bone = skeleton.boneSlot(mesh.boneIndex) if skeleton is not None else mesh.boneIndex
+        whole = ((float(bone), 0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0))
+        return [whole] * count
+
+    indices, weights, n = mesh.skinIndices, mesh.skinWeights, min(mesh.skinCount, 4)
+    out = []
+    for v in range(count):
+        index = indices[v] if v < len(indices) else (0,)
+        if n == 1 or not weights or v >= len(weights):
+            slots, blend = [skeleton.skinSlot(mesh, int(index[0]))], [1.0]
+        else:
+            slots = [skeleton.skinSlot(mesh, int(i)) for i in index[:n]]
+            blend = list(weights[v][:n])
+        slots += [0] * (4 - len(slots))
+        blend += [0.0] * (4 - len(blend))
+        out.append((tuple(float(s) for s in slots), tuple(blend)))
+    return out
+
+
+def buildArrays(meshes, skinned=False):
     """
     Each mesh's triangles as interleaved float32 vertex data (position, UV, normal,
-    colour), plus its mean model Z (to order meshes far to near). Slow-ish in Python,
-    so it's done once, preferably off the GUI thread.
+    colour, and with skinned, the skinning matrices and weights), plus its mean model Z
+    (to order meshes far to near). Slow-ish in Python, so it's done once, preferably
+    off the GUI thread.
     """
     out = []
     for mesh in meshes:
@@ -212,6 +290,7 @@ def buildArrays(meshes):
                           else (c[0], c[1], c[2], 1.0) if unusedAlpha and not unusedRGB
                           else (1.0, 1.0, 1.0, 1.0) for c in colors]
 
+        skin = _skinning(mesh) if skinned else None
         data = array('f')
         for tri in mesh.triangles:
             if max(tri) >= count:
@@ -221,9 +300,12 @@ def buildArrays(meshes):
                 data.extend(uvs[i][:2] if uvs else (0.0, 0.0))
                 data.extend(normals[i][:3] if normals else (0.0, 0.0, 1.0))
                 data.extend(colors[i][:4] if colors else (1.0, 1.0, 1.0, 1.0))
+                if skin is not None:
+                    data.extend(skin[i][0])
+                    data.extend(skin[i][1])
 
         meanZ = sum(p[2] for p in pos) / count if count else 0.0
-        out.append((data.tobytes(), len(data) // _VERTEX_FLOATS, meanZ))
+        out.append((data.tobytes(), len(data) // (_SKINNED_FLOATS if skinned else _VERTEX_FLOATS), meanZ))
 
     return out
 
@@ -252,9 +334,20 @@ class _DrawState:
         self.alphaRef = info('gsys_alpha_test_value', 0.5) or 0.5
         if info('gsys_alpha_test_enable', 'false') == 'true':
             self.alphaTest = 2.0 if info('gsys_alpha_test_func', 'gequal') in ('less', 'lequal') else 1.0
+        if getattr(mesh, 'alphaIsMask', False):
+            self.opaque, self.blend, self.alphaTest = True, False, 0.0
 
         self.light = material.texture('lm_01') if material is not None else None
         self.spec = material.texture('lm_02') if material is not None else None
+        if self.spec is None and material is not None and mesh.envReflection:
+            self.spec = next((t for _, t in material.textures if t.lower().endswith('_env')), None)
+        self.opacity = getattr(mesh, 'opacity', 1.0)
+        self.onTop = getattr(mesh, 'onTop', False)  # drawn last, over the rest (a face the game pushes out)
+        gain = tuple(getattr(mesh, 'gain', (1.0,)))  # the colour scaled (shaders that double it)
+        self.gain = gain * 3 if len(gain) == 1 else gain[:3]
+        self.tintMix = getattr(mesh, 'tintMix', False)  # an actor's colour blends between its tints (water)
+        if self.opacity < 1.0:
+            self.opaque, self.blend, self.depthWrite = False, True, False
 
         # The textures layered for the colour: the main one, a distortion ("ind...")
         # texture warping it, and possibly a second colour layer with its own
@@ -285,9 +378,20 @@ class _DrawState:
                     # The distortion map can also come first
                     self.ind, self.indMatrix = before[-1]
 
+        # A decal (a face) over another texture of the material (the Bramball's head)
+        self.decal = False
+        base = getattr(mesh, 'decalBase', None)
+        if base and material is not None:
+            sampler = next((s for s, t in material.textures if t == base), None)
+            if sampler is not None:
+                number = sampler[2:] if sampler[2:].isdigit() else '0'
+                self.color2, self.color2Matrix, self.ind2, self.decal = base, 'texmtx' + number, None, True
+
         # Sky gradients ("sora" materials) blend their two colours the other way round
         # from everything else (the textures run from overhead to the horizon)
         self.reverseTev = self.opaque and material is not None and 'sora' in material.name.lower()
+        self.sphereMap = mesh.sphereMap
+        self.ambient = mesh.ambient
 
         self.material = material
         self.anim = material.anim if material is not None else None
@@ -306,12 +410,15 @@ class _DrawState:
         tev1 = tuple(params.get('tev_color1', (0.0, 0.0, 0.0, 0.0)))[:4]
         if self.reverseTev:
             tev0, tev1 = tev1, tev0
+        matColor = tuple(params.get('mat_color0', (1.0, 1.0, 1.0, 1.0)))[:4]
+        if self.opacity < 1.0 or self.gain != (1.0, 1.0, 1.0):
+            matColor = tuple(v * g for v, g in zip(matColor[:3], self.gain)) + (matColor[3] * self.opacity,)
         return {
             # Tint between the two TEV colours, when the material has them
             'useTev': any(tev0[:3]) or any(tev1[:3]),
             'tev0': tev0,
             'tev1': tev1,
-            'matColor': tuple(params.get('mat_color0', (1.0, 1.0, 1.0, 1.0)))[:4],
+            'matColor': matColor,
             'specPower': params.get('spec_power', (0.5,))[0],
             'texMatrix': _texMatrix(params.get(self.texMatrix)),
             'indMatrix': _texMatrix(params.get(self.indMatrix)),
@@ -346,23 +453,33 @@ def _texMatrix(srt):
 
 class _GLModel:
     """
-    A background model uploaded to the GPU
+    A model uploaded to the GPU. A skinned one (an actor's) has skinning data in its
+    vertex arrays (buildArrays(..., skinned=True)).
     """
 
-    def __init__(self, meshes, textures, camera, arrays):
+    def __init__(self, meshes, textures, camera, arrays, skinned=False):
         self.camera = camera
+        self.skinned = skinned
         self.meshes = []  # (buffer, vertex count, texture, light map, specular map, _DrawState)
         uploaded = {}
 
-        def upload(name, repeat=True):
+        modes = {'repeat': QtGui.QOpenGLTexture.Repeat, 'mirror': QtGui.QOpenGLTexture.MirroredRepeat,
+                 'clamp': QtGui.QOpenGLTexture.ClampToEdge}
+
+        def upload(name, repeat=True, material=None):
+            # Repeating as the material's sampler says, if it says
             if name not in textures:
                 return None
-            if name not in uploaded:
+            wrap = material.wrapOf(name) if material is not None else None
+            if wrap is None:
+                wrap = ('repeat', 'repeat') if repeat else ('clamp', 'clamp')
+            if (name, wrap) not in uploaded:
                 tex = QtGui.QOpenGLTexture(textures[name].convertToFormat(QtGui.QImage.Format_RGBA8888))
-                tex.setWrapMode(QtGui.QOpenGLTexture.Repeat if repeat else QtGui.QOpenGLTexture.ClampToEdge)
+                tex.setWrapMode(QtGui.QOpenGLTexture.DirectionS, modes[wrap[0]])
+                tex.setWrapMode(QtGui.QOpenGLTexture.DirectionT, modes[wrap[1]])
                 tex.setMinMagFilters(QtGui.QOpenGLTexture.LinearMipMapLinear, QtGui.QOpenGLTexture.Linear)
-                uploaded[name] = tex
-            return uploaded[name]
+                uploaded[name, wrap] = tex
+            return uploaded[name, wrap]
 
         entries = []
         for i, mesh in enumerate(meshes):
@@ -381,25 +498,25 @@ class _GLModel:
 
             # (texture unit, texture or None, the shader flag saying it's used)
             units = [
-                (0, upload(mesh.texture) if hasUVs else None, 'uUseTex'),
+                (0, upload(mesh.texture, True, mesh.material) if hasUVs else None, 'uUseTex'),
                 (1, upload(state.light, False) if state.light else None, 'uUseLight'),
                 (2, upload(state.spec, False) if state.spec else None, 'uUseSpec'),
-                (3, upload(state.ind) if hasUVs and state.ind else None, 'uUseInd'),
-                (4, upload(state.color2) if hasUVs and state.color2 else None, 'uUseTex2'),
-                (5, upload(state.ind2) if hasUVs and state.ind2 else None, 'uUseInd2'),
+                (3, upload(state.ind, True, mesh.material) if hasUVs and state.ind else None, 'uUseInd'),
+                (4, upload(state.color2, True, mesh.material) if hasUVs and state.color2 else None, 'uUseTex2'),
+                (5, upload(state.ind2, True, mesh.material) if hasUVs and state.ind2 else None, 'uUseInd2'),
             ]
-            entries.append((not state.opaque, state.priority if not state.opaque else 0, meanZ,
+            entries.append((state.onTop, not state.opaque, state.priority if not state.opaque else 0, meanZ,
                             (buffer, count, units, state, mesh.boneIndex)))
 
         # Opaque meshes first, then translucent ones by the materials' priority (far
         # layers have the lowest), far to near within a priority
-        entries.sort(key=lambda e: e[:3])
-        self.meshes = [e[3] for e in entries]
+        entries.sort(key=lambda e: e[:4])
+        self.meshes = [e[4] for e in entries]
         self.textures = list(uploaded.values())
 
         self.skeleton = meshes[0].skeleton if meshes else None
         boneAnim = self.skeleton is not None and self.skeleton.anim is not None and any(
-            curves for _, curves in self.skeleton.anim.bones.values())
+            entry[1] for entry in self.skeleton.anim.bones.values())
         self.animated = boneAnim or any(mesh[3].anim is not None for mesh in self.meshes)
         self.backdrop = self._backdrop(meshes, arrays)
 
@@ -428,11 +545,12 @@ class _GLModel:
 
     def boneMatrices(self, frame):
         """
-        Every bone's world matrix at a frame (identity if there's no skeleton)
+        Every bone's world matrix at a frame (identity if there's no skeleton); for a
+        skinned model, its skinning matrices
         """
         if self.skeleton is None:
             return []
-        return self.skeleton.matrices(frame)
+        return self.skeleton.skinMatrices(frame) if self.skinned else self.skeleton.matrices(frame)
 
     def destroy(self):
         for mesh in self.meshes:
@@ -441,16 +559,31 @@ class _GLModel:
             tex.destroy()
 
 
-class GLBackgroundRenderer:
+class _GLRenderer:
     """
-    Offscreen OpenGL renderer for zone backgrounds. Check .ok after creating it.
-    Must be used from the GUI thread.
+    An offscreen OpenGL renderer for models: its context, shader and framebuffer.
+    Check .ok after creating it. Must be used from the GUI thread.
     """
+
+    # The skinned shader's number of matrices (0: models aren't skinned)
+    skinSlots = 0
+
+    # Framebuffer multisampling
+    samples = 0
+
+    # Whether the specular map is masked by the colour texture's alpha (as the actors'
+    # shaders do), rather than scaled by the material's spec_power
+    specularByAlpha = False
 
     def __init__(self):
         self.ok = False
         self.models = {}
         self.fbo = None
+        self.fbos = {}  # (width, height) power-of-two buckets -> framebuffer (see _begin)
+        self.resolveFbos = {}  # the same, single-sampled: multisampled pictures are resolved into them
+        self.readPixels = None  # glReadPixels, if it can be called (see _pixelReader)
+        self.flipY = False
+        self.uniforms = {}  # uniform name -> location in the shader (see _u)
 
         fmt = QtGui.QSurfaceFormat()
         fmt.setVersion(2, 1)
@@ -477,9 +610,13 @@ class GLBackgroundRenderer:
             if self.gl is None:
                 return
             self.gl.initializeOpenGLFunctions()
+            self.readPixels = self._pixelReader()
 
+            vertexShader = _VERTEX_SHADER
+            if self.skinSlots:
+                vertexShader = '#define SKIN_SLOTS %d\n' % self.skinSlots + vertexShader
             self.program = QtGui.QOpenGLShaderProgram()
-            if not (self.program.addShaderFromSourceCode(QtGui.QOpenGLShader.Vertex, _VERTEX_SHADER)
+            if not (self.program.addShaderFromSourceCode(QtGui.QOpenGLShader.Vertex, vertexShader)
                     and self.program.addShaderFromSourceCode(QtGui.QOpenGLShader.Fragment, _FRAGMENT_SHADER)
                     and self.program.link()):
                 return
@@ -491,6 +628,47 @@ class GLBackgroundRenderer:
     def has(self, path):
         return path in self.models
 
+    def _u(self, name):
+        """
+        The shader's location of a uniform, looked up once (by name, every value set
+        would look it up again)
+        """
+        location = self.uniforms.get(name)
+        if location is None:
+            location = self.uniforms[name] = self.program.uniformLocation(name)
+        return location
+
+    def setSamples(self, samples):
+        """
+        Changes the framebuffer multisampling (its framebuffers are made again)
+        """
+        if samples == self.samples:
+            return
+        self.samples = samples
+        if self.ok and self.fbos:
+            self.context.makeCurrent(self.surface)
+            self.fbo = None
+            self.fbos.clear()  # freed while their context is current
+            self.resolveFbos.clear()
+            self.context.doneCurrent()
+
+    def _pixelReader(self):
+        """
+        glReadPixels as a ctypes function (PyQt's wrapper returns pixels as Python
+        values), or None: pictures are then read with QOpenGLFramebufferObject.toImage
+        """
+        try:
+            address = int(self.context.getProcAddress(b'glReadPixels') or 0)
+            if not address and sys.platform == 'win32':
+                address = ctypes.cast(ctypes.WinDLL('opengl32').glReadPixels, ctypes.c_void_p).value or 0
+            if not address:
+                return None
+            kind = ctypes.WINFUNCTYPE if sys.platform == 'win32' else ctypes.CFUNCTYPE
+            return kind(None, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                        ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p)(address)
+        except Exception:
+            return None
+
     def upload(self, path, meshes, textures, camera, arrays):
         """
         Puts a loaded model on the GPU
@@ -499,7 +677,7 @@ class GLBackgroundRenderer:
         try:
             if path in self.models:
                 self.models[path].destroy()
-            self.models[path] = _GLModel(meshes, textures, camera, arrays)
+            self.models[path] = _GLModel(meshes, textures, camera, arrays, bool(self.skinSlots))
         finally:
             self.context.doneCurrent()
 
@@ -509,6 +687,177 @@ class GLBackgroundRenderer:
         """
         model = self.models.get(path)
         return model is not None and model.animated
+
+    def _begin(self, width, height):
+        """
+        Binds a cleared width x height framebuffer and the shader, ready to draw models.
+        Returns the vertex attributes' (location, byte offset, floats).
+        """
+        gl = self.gl
+        # Framebuffers come in power-of-two sizes, kept for reuse: pictures of every
+        # size draw into a corner of one instead of each making its own
+        bucket = tuple(max(32, 1 << (max(1, n) - 1).bit_length()) for n in (width, height))
+        self.fbo = self.fbos.get(bucket)
+        if self.fbo is None:
+            fboFormat = QtGui.QOpenGLFramebufferObjectFormat()
+            fboFormat.setAttachment(QtGui.QOpenGLFramebufferObject.Depth)
+            fboFormat.setSamples(self.samples)
+            self.fbo = self.fbos[bucket] = QtGui.QOpenGLFramebufferObject(bucket[0], bucket[1], fboFormat)
+        self.size = width, height
+
+        # Read straight into a picture (see _end): drawn upside down, so the winding flips
+        self.flipY = self.readPixels is not None
+        gl.glFrontFace(GL_CW if self.flipY else GL_CCW)
+        self.fbo.bind()
+        gl.glViewport(0, 0, width, height)
+        gl.glDisable(GL_SCISSOR_TEST)
+        gl.glClearColor(0.0, 0.0, 0.0, 0.0)
+        gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+
+        gl.glDisable(GL_CULL_FACE)
+        gl.glEnable(GL_DEPTH_TEST)
+        gl.glDepthFunc(GL_LEQUAL)
+        gl.glEnable(GL_BLEND)
+
+        program = self.program
+        program.bind()
+        attributes = [('aPos', 0, 3), ('aUV', 12, 2), ('aNormal', 20, 3), ('aColor', 32, 4)]
+        if self.skinSlots:
+            attributes += [('aSkinIndex', 48, 4), ('aSkinWeight', 64, 4)]
+        locations = [(program.attributeLocation(name), offset, size) for name, offset, size in attributes]
+        for loc, _, _ in locations:
+            program.enableAttributeArray(loc)
+        program.setUniformValue(self._u('uTex'), 0)
+        program.setUniformValue(self._u('uLight'), 1)
+        program.setUniformValue(self._u('uSpec'), 2)
+        program.setUniformValue(self._u('uInd'), 3)
+        program.setUniformValue(self._u('uTex2'), 4)
+        program.setUniformValue(self._u('uInd2'), 5)
+        program.setUniformValue(self._u('uColor'), QtGui.QVector4D(0.5, 0.5, 0.5, 1.0))
+        program.setUniformValue(self._u('uSpecByAlpha'), 1.0 if self.specularByAlpha else 0.0)
+        return locations
+
+    def _drawModel(self, model, viewMatrix, frame, locations, normalMatrix=None):
+        """
+        Draws an uploaded model through a projection * view matrix, at an animation
+        frame (60 per second). normalMatrix turns the normals into view space (for the
+        light and reflection maps; default: they're already)
+        """
+        gl, program = self.gl, self.program
+        bones = model.boneMatrices(frame)
+        stride = (_SKINNED_FLOATS if model.skinned else _VERTEX_FLOATS) * 4
+        if model.skinned:
+            program.setUniformValueArray(self._u('uSkin'), bones[:self.skinSlots])
+
+        if self.flipY:
+            viewMatrix = _FLIP_Y * viewMatrix
+        for buffer, count, units, state, boneIndex in model.meshes:
+            bone = bones[boneIndex] if not model.skinned and boneIndex < len(bones) else QtGui.QMatrix4x4()
+            program.setUniformValue(self._u('uMVP'), viewMatrix * bone)
+            program.setUniformValue(self._u('uBone'), normalMatrix * bone if normalMatrix is not None else bone)
+            self._applyState(state, frame)
+
+            for unit, tex, flag in units:
+                if tex is not None:
+                    tex.bind(unit)
+                program.setUniformValue(self._u(flag), 1.0 if tex is not None else 0.0)
+
+            buffer.bind()
+            for loc, offset, size in locations:
+                program.setAttributeBuffer(loc, GL_FLOAT, offset, size, stride)
+            gl.glDrawArrays(GL_TRIANGLES, 0, count)
+            buffer.release()
+
+            for unit, tex, _ in units:
+                if tex is not None:
+                    tex.release(unit)
+
+    def _end(self, locations):
+        """
+        Finishes drawing: returns the framebuffer's picture
+        """
+        gl = self.gl
+        gl.glDepthMask(True)
+        gl.glDisable(GL_CULL_FACE)
+        gl.glDisable(GL_SCISSOR_TEST)
+        for loc, _, _ in locations:
+            self.program.disableAttributeArray(loc)
+        self.program.release()
+        gl.glFrontFace(GL_CCW)
+        width, height = self.size
+        if self.flipY:
+            # Only the picture's own pixels come back (not the whole framebuffer), into
+            # the image directly: the slow part of drawing pictures was reading them
+            source = self.fbo
+            if self.samples:
+                source = self.resolveFbos.get((self.fbo.width(), self.fbo.height()))
+                if source is None:
+                    source = self.resolveFbos[self.fbo.width(), self.fbo.height()] = \
+                        QtGui.QOpenGLFramebufferObject(self.fbo.width(), self.fbo.height())
+                area = QtCore.QRect(0, 0, width, height)
+                QtGui.QOpenGLFramebufferObject.blitFramebuffer(source, area, self.fbo, area)
+            image = QtGui.QImage(width, height, QtGui.QImage.Format_ARGB32_Premultiplied)
+            source.bind()
+            self.readPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, int(image.bits()))
+            source.release()
+            self.fbo.release()
+            return image
+        self.fbo.release()
+        image = self.fbo.toImage()
+        if (width, height) == (image.width(), image.height()):
+            return image
+        return image.copy(0, image.height() - height, width, height)  # GL's origin is the bottom left
+
+    def _applyState(self, state, frame):
+        """
+        Sets up blending, depth, culling and the shader's material values for a mesh
+        """
+        gl, program = self.gl, self.program
+
+        # The colour uses the material's blending; the alpha always builds up as
+        # "covered", so the image composites correctly over the editor
+        if state.blend:
+            gl.glBlendFuncSeparate(state.src, state.dst, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+        else:
+            gl.glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_ONE, GL_ZERO)
+        gl.glDepthMask(state.depthWrite)
+        gl.glDepthFunc(GL_ALWAYS if state.onTop else GL_LEQUAL)
+
+        if state.cullBack or state.cullFront:
+            gl.glEnable(GL_CULL_FACE)
+            gl.glCullFace(GL_BACK if state.cullBack else GL_FRONT)
+        else:
+            gl.glDisable(GL_CULL_FACE)
+
+        values = state.values(frame)
+        row0, row1 = values['texMatrix']
+        program.setUniformValue(self._u('uOpaque'), 1.0 if state.opaque else 0.0)
+        program.setUniformValue(self._u('uDecal'), 1.0 if state.decal else 0.0)
+        program.setUniformValue(self._u('uTintMultiply'), 1.0 if self.specularByAlpha and not state.tintMix else 0.0)
+        program.setUniformValue(self._u('uAlphaTest'), state.alphaTest)
+        program.setUniformValue(self._u('uAlphaRef'), float(state.alphaRef))
+        program.setUniformValue(self._u('uUseTev'), 1.0 if values['useTev'] else 0.0)
+        program.setUniformValue(self._u('uTev0'), QtGui.QVector4D(*values['tev0']))
+        program.setUniformValue(self._u('uTev1'), QtGui.QVector4D(*values['tev1']))
+        program.setUniformValue(self._u('uMatColor'), QtGui.QVector4D(*values['matColor']))
+        program.setUniformValue(self._u('uSpecPower'), float(values['specPower']))
+        program.setUniformValue(self._u('uTexRow0'), QtGui.QVector3D(*row0))
+        program.setUniformValue(self._u('uTexRow1'), QtGui.QVector3D(*row1))
+        program.setUniformValue(self._u('uTexSphere'), 1.0 if state.sphereMap else 0.0)
+        program.setUniformValue(self._u('uAmbient'), float(state.ambient))
+        for prefix, key in (('uInd', 'indMatrix'), ('uTex2', 'color2Matrix'), ('uInd2', 'ind2Matrix')):
+            row0, row1 = values[key]
+            program.setUniformValue(self._u(prefix + 'Row0'), QtGui.QVector3D(*row0))
+            program.setUniformValue(self._u(prefix + 'Row1'), QtGui.QVector3D(*row1))
+        program.setUniformValue(self._u('uIndScale'), QtGui.QVector2D(*values['indScale']))
+        program.setUniformValue(self._u('uInd2Scale'), QtGui.QVector2D(*values['ind2Scale']))
+
+
+class GLBackgroundRenderer(_GLRenderer):
+    """
+    Offscreen OpenGL renderer for zone backgrounds. Check .ok after creating it.
+    Must be used from the GUI thread.
+    """
 
     def render(self, jobs, viewRect, width, height, frame=0.0, options=None):
         """
@@ -526,36 +875,8 @@ class GLBackgroundRenderer:
 
     def _render(self, jobs, viewRect, width, height, frame, options):
         gl = self.gl
-        if self.fbo is None or self.fbo.width() != width or self.fbo.height() != height:
-            fboFormat = QtGui.QOpenGLFramebufferObjectFormat()
-            fboFormat.setAttachment(QtGui.QOpenGLFramebufferObject.Depth)
-            self.fbo = QtGui.QOpenGLFramebufferObject(width, height, fboFormat)
-
-        self.fbo.bind()
-        gl.glViewport(0, 0, width, height)
-        gl.glDisable(GL_SCISSOR_TEST)
-        gl.glClearColor(0.0, 0.0, 0.0, 0.0)
-        gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
-
-        gl.glDisable(GL_CULL_FACE)
-        gl.glEnable(GL_DEPTH_TEST)
-        gl.glDepthFunc(GL_LEQUAL)
-        gl.glEnable(GL_BLEND)
+        locations = self._begin(width, height)
         gl.glEnable(GL_SCISSOR_TEST)
-
-        program = self.program
-        program.bind()
-        locations = [(program.attributeLocation(name), offset, size)
-                     for name, offset, size in (('aPos', 0, 3), ('aUV', 12, 2), ('aNormal', 20, 3), ('aColor', 32, 4))]
-        for loc, _, _ in locations:
-            program.enableAttributeArray(loc)
-        program.setUniformValue('uTex', 0)
-        program.setUniformValue('uLight', 1)
-        program.setUniformValue('uSpec', 2)
-        program.setUniformValue('uInd', 3)
-        program.setUniformValue('uTex2', 4)
-        program.setUniformValue('uInd2', 5)
-        program.setUniformValue('uColor', QtGui.QVector4D(0.5, 0.5, 0.5, 1.0))
 
         viewX, viewY, viewW, viewH = viewRect
         for path, zoneRect, camMode, camZoom in jobs:
@@ -565,7 +886,8 @@ class GLBackgroundRenderer:
 
             zoneX, zoneY, zoneW, zoneH = zoneRect
 
-            # Only the part of the view inside the zone (scissor Y counts from the bottom)
+            # Only the part of the view inside the zone (scissor Y counts from the bottom of
+            # the framebuffer, which is the picture's top when drawn upside down: see _begin)
             left = max(0, math.floor((zoneX - viewX) / viewW * width))
             right = min(width, math.ceil((zoneX + zoneW - viewX) / viewW * width))
             top = max(0, math.floor((zoneY - viewY) / viewH * height))
@@ -573,80 +895,12 @@ class GLBackgroundRenderer:
             if right <= left or bottom <= top:
                 continue
 
-            gl.glScissor(left, height - bottom, right - left, bottom - top)
+            gl.glScissor(left, top if self.flipY else height - bottom, right - left, bottom - top)
             gl.glClear(GL_DEPTH_BUFFER_BIT)
+            self._drawModel(model, self._matrix(model, zoneRect, camMode, camZoom, viewRect, options),
+                            frame, locations)
 
-            viewMatrix = self._matrix(model, zoneRect, camMode, camZoom, viewRect, options)
-            bones = model.boneMatrices(frame)
-
-            for buffer, count, units, state, boneIndex in model.meshes:
-                bone = bones[boneIndex] if boneIndex < len(bones) else QtGui.QMatrix4x4()
-                program.setUniformValue('uMVP', viewMatrix * bone)
-                program.setUniformValue('uBone', bone)
-                self._applyState(state, frame)
-
-                for unit, tex, flag in units:
-                    if tex is not None:
-                        tex.bind(unit)
-                    program.setUniformValue(flag, 1.0 if tex is not None else 0.0)
-
-                buffer.bind()
-                for loc, offset, size in locations:
-                    program.setAttributeBuffer(loc, GL_FLOAT, offset, size, _VERTEX_FLOATS * 4)
-                gl.glDrawArrays(GL_TRIANGLES, 0, count)
-                buffer.release()
-
-                for unit, tex, _ in units:
-                    if tex is not None:
-                        tex.release(unit)
-
-        gl.glDepthMask(True)
-        gl.glDisable(GL_CULL_FACE)
-        for loc, _, _ in locations:
-            program.disableAttributeArray(loc)
-        program.release()
-        self.fbo.release()
-
-        return self.fbo.toImage()
-
-    def _applyState(self, state, frame):
-        """
-        Sets up blending, depth, culling and the shader's material values for a mesh
-        """
-        gl, program = self.gl, self.program
-
-        # The colour uses the material's blending; the alpha always builds up as
-        # "covered", so the image composites correctly over the editor
-        if state.blend:
-            gl.glBlendFuncSeparate(state.src, state.dst, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-        else:
-            gl.glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_ONE, GL_ZERO)
-        gl.glDepthMask(state.depthWrite)
-
-        if state.cullBack or state.cullFront:
-            gl.glEnable(GL_CULL_FACE)
-            gl.glCullFace(GL_BACK if state.cullBack else GL_FRONT)
-        else:
-            gl.glDisable(GL_CULL_FACE)
-
-        values = state.values(frame)
-        row0, row1 = values['texMatrix']
-        program.setUniformValue('uOpaque', 1.0 if state.opaque else 0.0)
-        program.setUniformValue('uAlphaTest', state.alphaTest)
-        program.setUniformValue('uAlphaRef', float(state.alphaRef))
-        program.setUniformValue('uUseTev', 1.0 if values['useTev'] else 0.0)
-        program.setUniformValue('uTev0', QtGui.QVector4D(*values['tev0']))
-        program.setUniformValue('uTev1', QtGui.QVector4D(*values['tev1']))
-        program.setUniformValue('uMatColor', QtGui.QVector4D(*values['matColor']))
-        program.setUniformValue('uSpecPower', float(values['specPower']))
-        program.setUniformValue('uTexRow0', QtGui.QVector3D(*row0))
-        program.setUniformValue('uTexRow1', QtGui.QVector3D(*row1))
-        for prefix, key in (('uInd', 'indMatrix'), ('uTex2', 'color2Matrix'), ('uInd2', 'ind2Matrix')):
-            row0, row1 = values[key]
-            program.setUniformValue(prefix + 'Row0', QtGui.QVector3D(*row0))
-            program.setUniformValue(prefix + 'Row1', QtGui.QVector3D(*row1))
-        program.setUniformValue('uIndScale', QtGui.QVector2D(*values['indScale']))
-        program.setUniformValue('uInd2Scale', QtGui.QVector2D(*values['ind2Scale']))
+        return self._end(locations)
 
     @staticmethod
     def _clampView(center, half, low, high):
@@ -697,6 +951,42 @@ class GLBackgroundRenderer:
         matrix.translate(-frame.camX, -frame.camY, -cam.cameraZ)
         matrix.translate(cam.modelX, cam.modelY, cam.modelZ)
         return matrix
+
+
+class GLActorRenderer(_GLRenderer):
+    """
+    Offscreen OpenGL renderer for actors' models (skinned and animated), one model per
+    picture. Check .ok after creating it. Must be used from the GUI thread.
+    """
+    samples = 4
+    specularByAlpha = True
+
+    def __init__(self):
+        # As many skinning matrices as the driver takes (actors use the few dozen their
+        # vertices need: Bowser 68, see Skeleton.compactSlots)
+        for slots in (128, 72, 48):
+            self.skinSlots = slots
+            super().__init__()
+            if self.ok:
+                return
+
+    def render(self, path, matrix, width, height, frame=0.0, normalMatrix=None, extra=()):
+        """
+        A width x height picture of an uploaded model through a projection * view
+        matrix, at an animation frame (60 per second); transparent around it.
+        normalMatrix: the model's turn, for its shading (see _drawModel). extra: more
+        models in the same picture, [(path, matrix, normalMatrix)] (parts like wings).
+        """
+        self.context.makeCurrent(self.surface)
+        try:
+            locations = self._begin(width, height)
+            for path, matrix, normalMatrix in [(path, matrix, normalMatrix)] + list(extra):
+                model = self.models.get(path)
+                if model is not None:
+                    self._drawModel(model, matrix, frame, locations, normalMatrix)
+            return self._end(locations)
+        finally:
+            self.context.doneCurrent()
 
 
 class GLModelLoadThread(QtCore.QThread):

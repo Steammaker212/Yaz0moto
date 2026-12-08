@@ -41,14 +41,9 @@ SPIN_SPEEDS = (0x400000, 0x800000, 0xc00000, 0x1000000, 0x200000, 0x2000000, 0x4
 
 # Estimates: the game's units for these are not documented
 DELAY_FRAMES = 15                 # frames per point of a delay setting
-DEFAULT_PATH_SPEED = 1.0          # level units per frame when a path node's speed is 0
-PATH_CURVE_SAMPLES = 16           # points per segment of a "curly" (default) path
-SINE_UNITS_PER_STRENGTH = 4       # level units of sine movement per point of strength
-SINE_DEGREES_PER_SPEED = 1.40625  # degrees of sine phase per frame per point of speed
+STEP_SPIN_DELAYS = (0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 45, 60, 90, 120)  # frames, from the game's table (word_60B08698)
 STEP_SPIN_SPEEDS = {4: 0.5, 0: 1.0, 1: 1.5, 2: 2.0, 3: 3.0, 5: 4.0, 6: 6.0, 7: 8.0, 8: 12.0, 9: 20.0, 10: 360.0}
 BOLT_TURN_SPEED = 1.0             # level units per frame while a player turns a bolt
-ACCELERATION = 0.15               # share of a two-way trip spent speeding up (and slowing down)
-SLOW_ACCELERATION = 0.35          # the same with "Slower Acceleration"
 REST_FRAMES = FPS                 # pause before a non-looping motion plays again
 
 START_COLOR = QtGui.QColor(40, 170, 70)  # "Show Start Position" markers
@@ -286,156 +281,288 @@ class Timeline:
 
 
 class TwoWayMotion(Motion):
-    """Movement Controller - Two-Way (70) and its event-activated NSLU version (642)."""
+    """
+    Movement Controller - Two-Way (70) and its event-activated NSLU version (642), as the
+    game moves them (Deluxe sub_606BB874 sets the motion up, sub_606BBA3C plays it):
+
+    - It goes out Distance tiles and back, speeding up and slowing down at a fixed rate:
+      top speed Speed (0.25/0.5/1/2 units a frame), reached over 8 units (16 with "Slower
+      Acceleration"), or half the distance if that's shorter. Frame counts are whole frames.
+    - It waits 16 * n + 16 frames at each end: at the far end the Return Delay (Right/Up) or
+      the Begin Delay (Left/Down), at home the other one.
+    - Every two-way controller runs on the level's frame counter, so it starts moving at
+      once; "Add return delay to begin delay" starts it in its wait at home instead.
+    """
 
     DIRECTIONS = {'Right': (1, 0), 'Left': (-1, 0), 'Up': (0, -1), 'Down': (0, 1)}
+    SPEEDS = (0.25, 0.5, 1.0, 2.0)  # 0x60B08840
+    ACCEL_DISTANCE = (8.0, 16.0)    # 0x60AF1FE0: normal, "Slower Acceleration"
 
     def __init__(self, controller, area):
         super().__init__(controller, area)
-        self.timeline = Timeline()
+        self.length = 0
         self.endFrame = 0
+        d = controller.spritedata
+        w1 = int.from_bytes(bytes(d[2:6]), 'big')   # nybbles 5-12
+        w2 = int.from_bytes(bytes(d[6:10]), 'big')  # nybbles 13-20
 
-        if setting_value(controller, 'Do nothing'):
+        if w2 & 0x80000:
             self.notes.append('"Do nothing" is set, so it doesn\'t move.')
             return
-
-        dx, dy = self.DIRECTIONS.get(setting_label(controller, 'Direction'), (1, 0))
-        distance = setting_value(controller, 'Distance') * 16
-        speed = _label_number(controller, 'Speed', 1.0)
-        begin = setting_value(controller, 'Begin Delay') * DELAY_FRAMES
-        back = setting_value(controller, 'Return Delay') * DELAY_FRAMES
-        if setting_value(controller, 'Add return delay to begin delay'):
-            begin += back
-        accel = SLOW_ACCELERATION if setting_value(controller, 'Slower Acceleration') else ACCELERATION
-
+        distance = ((w2 >> 20) & 0xF) * 16.0
         if not distance:
             self.notes.append('Distance is 0, so it doesn\'t move.')
             return
 
-        home, away = (0, 0), (dx * distance, dy * distance)
-        travel = distance / speed / (1 - accel)  # top speed stays at the listed speed
-        self.timeline.add(begin, home, home)
-        self.timeline.add_path([home, away], travel, accel)
-        self.timeline.add(back, away, away)
-        self.timeline.add_path([away, home], travel, accel)
-        self.endFrame = begin + travel
+        direction = (w1 >> 16) & 3              # 0 right, 1 left, 2 up, 3 down
+        speed = self.SPEEDS[(w2 >> 16) & 3]
+        accel_distance = self.ACCEL_DISTANCE[(w1 >> 24) & 1]
+        wait_a = 16 * (w2 >> 28) + 16            # nybble 13, "Return Delay"
+        wait_b = 16 * ((w2 >> 24) & 0xF) + 16    # nybble 14, "Begin Delay"
+        backwards = direction in (1, 3)
+        self.far_wait, self.home_wait = (wait_b, wait_a) if backwards else (wait_a, wait_b)
+
+        ramp = min(accel_distance, distance / 2)
+        self.accel = speed * speed / (2 * accel_distance)
+        ramp_time = math.sqrt(max(2 * ramp / self.accel, 0.0))
+        self.top = min(ramp_time * self.accel, speed)
+        self.ramp = max(int(ramp_time), 0)
+        self.cruise = max(int((distance - 2 * accel_distance) / speed), 0)
+        self.distance = distance
+        dx, dy = self.DIRECTIONS[('Right', 'Left', 'Up', 'Down')[direction]]
+        self.unit = (dx, dy)
+
+        leg = 2 * self.ramp + self.cruise
+        self.length = 2 * leg + self.far_wait + self.home_wait
+        self.offset = self.home_wait if (w1 >> 19) & 1 else 0
+        self.endFrame = (leg - self.offset) % self.length if self.offset else leg
         if controller.type == 642:
             self.notes.append('In the game it waits for its event; the preview runs as if the event is on.')
 
+    def _leg(self, t):
+        """Distance from the start of a leg t frames into it (clamped to the distance)."""
+        a, v, r, c = self.accel, self.top, self.ramp, self.cruise
+        if t < r:
+            s = 0.5 * a * t * t
+        elif t < r + c:
+            s = 0.5 * a * r * r + v * (t - r)
+        else:
+            u = t - r - c
+            s = 0.5 * a * r * r + v * c + v * u - 0.5 * a * u * u
+        return min(max(s, 0.0), self.distance)
+
     def at(self, frame, sprite=None):
-        x, y = self.timeline.at(frame)
-        return x, y, 0
+        if not self.length:
+            return 0, 0, 0
+        t = (int(frame) + self.length - self.offset) % self.length
+        leg = 2 * self.ramp + self.cruise
+        if t < leg:
+            s = self._leg(t)
+        elif t < leg + self.far_wait:
+            s = self.distance
+        elif t < 2 * leg + self.far_wait:
+            s = self.distance - self._leg(t - leg - self.far_wait)
+        else:
+            s = 0.0
+        return self.unit[0] * s, self.unit[1] * s, 0
 
     def duration(self, sprite=None):
-        return self.timeline.length()
+        return self.length
 
     def end_frame(self, sprite=None):
         return self.endFrame
 
 
-def _catmull_rom(p0, p1, p2, p3, t):
-    t2, t3 = t * t, t * t * t
-    return tuple(0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3)
-                 for a, b, c, d in zip(p0, p1, p2, p3))
+def _chase(current, target, rate, most, least):
+    """One frame of the game's smoothing (loc_60832560): a 1/32 of the way, 1/32 to 12 units."""
+    diff = target - current
+    step = diff * rate
+    if abs(step) > most:
+        step = math.copysign(most, diff)
+    elif abs(step) < least:
+        step = math.copysign(least, diff)
+    if abs(step) >= abs(diff):
+        return target
+    return current + step
 
 
 class PathMotion(Motion):
-    """Movement Controller - Path (100)."""
+    """
+    Movement Controller - Path (100), simulated frame by frame as the game's rail mover does
+    it (Deluxe sub_607D8938 sets it up, sub_607D8460 moves it):
+
+    - It starts at the controller and heads for the starting node, then node by node.
+    - Its speed changes towards each node's Speed by that node's Acceleration every frame
+      (it starts at 0, so a path whose accelerations are all 0 never moves).
+    - "Move strictly" heads straight at each node; otherwise ("curly") its heading turns
+      towards the next node by at most 0x640000 (0.55 degrees) a frame.
+    - A node's Delay is in frames. At the last node: stop, go to the loop starting node, or
+      fall.
+    - "Smooth movement" eases the linked objects after the mover (1/32 of the way a frame).
+    - Sine effect: Strength * 8 units, starting at Initial angle * 22.5 degrees, turning
+      Speed * 0x400000 (0.35 degrees) a frame (sub_606C1F94, sub_606C2144).
+    """
+
+    TURN = 0x640000 / FULL_TURN * 2 * math.pi  # radians a frame
+    LIMIT = FPS * 120                          # frames simulated
 
     def __init__(self, controller, area):
         super().__init__(controller, area)
-        self.timeline = Timeline()
-        self.sine = None
-        self.arrivals = {}  # node -> frame it is first reached
+        self.offsets = [(0.0, 0.0)]
+        self.arrivals = {}
         self.playFrames = 0
+        self.loopFrom = None
+        self.endFrame = 0
 
         pid = setting_value(controller, 'Path ID')
         path = next((p for p in area.pathdata if p['id'] == pid), None)
-        if path is None or len(path['nodes']) < 2:
-            self.notes.append('Path %d does not exist or has fewer than two nodes.' % pid)
+        if path is None or len(path['nodes']) < 1:
+            self.notes.append('Path %d does not exist or has no nodes.' % pid)
             return
 
         nodes = path['nodes']
-        start = min(setting_value(controller, 'Starting node'), len(nodes) - 1)
-        end_mode = setting_label(controller, 'When the last node is reached') or 'Stop'
-        loop_from = min(setting_value(controller, 'Loop starting node'), len(nodes) - 1)
-        self.curly = not setting_value(controller, 'Move strictly')
-        self.smooth = bool(setting_value(controller, 'Smooth movement'))
-        x0, y0 = nodes[start]['x'], nodes[start]['y']
-        points = [(n['x'] - x0, n['y'] - y0) for n in nodes]
+        d = controller.spritedata
+        w1 = int.from_bytes(bytes(d[2:6]), 'big')
+        w2 = int.from_bytes(bytes(d[6:10]), 'big')
+        start = min((w1 >> 24) & 0xFF, len(nodes) - 1)
+        strict = bool((w1 >> 19) & 1)
+        smooth = bool((w1 >> 18) & 1)
+        end_mode = (w1 >> 16) & 3
+        loop_node = min((w1 >> 8) & 0xFF, len(nodes) - 1)
 
-        def walk(order, closed):
-            for k, (a, b) in enumerate(zip(order, order[1:])):
-                self.timeline.add(nodes[a]['delay'], points[a], points[a])
-                if self.curly:
-                    # Before/after neighbours shape the curve; the ends of an open path repeat
-                    before = order[k - 1] if k > 0 else (order[-2] if closed else a)
-                    after = order[k + 2] if k + 2 < len(order) else (order[1] if closed else b)
-                    pts = [_catmull_rom(points[before], points[a], points[b], points[after], i / PATH_CURVE_SAMPLES)
-                           for i in range(PATH_CURVE_SAMPLES + 1)]
-                else:
-                    pts = [points[a], points[b]]
-                length = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(pts, pts[1:]))
-                speed = abs(nodes[a]['speed']) or DEFAULT_PATH_SPEED
-                accel = 0.5 if self.smooth else 0.0
-                self.timeline.add_path(pts, length / speed / (1 - accel), accel)
-                self.arrivals.setdefault(b, self.timeline.length())
-
-        order = list(range(start, len(nodes)))
-        if path['loops']:
-            walk(order + list(range(0, start + 1)) if start else order + [0], True)
-            self.playFrames = self.timeline.length()
-        elif end_mode.startswith('Go to loop start'):
-            self.timeline.segments = self.timeline.intro
-            walk(order, False)
-            self.timeline.segments = self.timeline.loop
-            walk(list(range(loop_from, len(nodes))) + [loop_from], True)
-            self.playFrames = self.timeline.length()
-        else:
-            walk(order, False)
-            last = self.timeline.end()
-            if end_mode.startswith('Fall'):
-                self.timeline.add(FPS, last, (last[0], last[1] + 16 * 20))
-                self.notes.append('It falls away at the end, then the preview starts again.')
-            self.playFrames = self.timeline.length()
-            self.timeline.add(REST_FRAMES, self.timeline.end(), self.timeline.end())
-        self.endFrame = self.arrivals.get(len(nodes) - 1, self.playFrames)
-
-        strength = setting_value(controller, 'Sine effect strength')
+        # Game coordinates: Y goes up. The controller's middle is where the mover starts.
+        ox, oy = controller.objx + 8, controller.objy + 8
+        targets = [(n['x'] + 8, -(n['y'] + 8)) for n in nodes]
+        pos = [float(ox), float(-oy)]
+        shown = list(pos)
+        heading, speed, index, first, wait = 0.0, 0.0, start, True, 0
+        state = 'move'
+        fall = 0.0
+        sine = None
+        strength = (w2 >> 20) & 0xF
         if strength:
-            vertical = (setting_label(controller, 'Sine effect type') or 'Vertical') == 'Vertical'
-            self.sine = (vertical, strength * SINE_UNITS_PER_STRENGTH,
-                         setting_value(controller, 'Initial sine angle') * 22.5,
-                         setting_value(controller, 'Sine effect speed') * SINE_DEGREES_PER_SPEED)
+            sine = (bool(w2 & 0x10000000), strength * 8.0,
+                    ((w2 >> 24) & 0xF) * 0x10000000, ((w2 >> 16) & 0xF) * 0x400000)
+        angle = sine[2] if sine else 0
 
-        if setting_value(controller, 'Event activated'):
+        if not any(n.get('accel', 0) for n in nodes):
+            self.notes.append('Every node of path %d has an Acceleration of 0, so in the game it never moves.' % pid)
+            state = 'stop'
+
+        offsets = []
+        for frame in range(self.LIMIT):
+            if state == 'wait':
+                wait -= 1
+                if wait <= 0:
+                    state = 'move'
+            elif state == 'fall':
+                fall = max(fall - 0.25, -4.0)  # estimate: the game's falling isn't decoded
+                pos[1] += fall
+            elif state == 'move':
+                node = nodes[index]
+                tx, ty = targets[index]
+                dx, dy = tx - pos[0], ty - pos[1]
+                arrived = abs(dx) < 0.01 and abs(dy) < 0.01
+                if not arrived:
+                    wanted = math.atan2(dy, dx)
+                    if strict:
+                        heading = wanted
+                    else:
+                        turn = (wanted - heading + math.pi) % (2 * math.pi) - math.pi
+                        heading += max(-self.TURN, min(self.TURN, turn))
+                    target_speed, accel = node.get('speed', 0.0), node.get('accel', 0.0)
+                    if speed >= target_speed:
+                        speed = max(speed - accel, target_speed)
+                    else:
+                        speed = min(speed + accel, target_speed)
+                    pos[0] += speed * math.cos(heading)
+                    pos[1] += speed * math.sin(heading)
+                    if abs(pos[0] - tx) < 0.05:
+                        pos[0] = tx
+                    if abs(pos[1] - ty) < 0.05:
+                        pos[1] = ty
+                else:
+                    self.arrivals.setdefault(index, frame)
+                    if first:
+                        first = False
+                    elif node.get('delay', 0):
+                        wait, state = node['delay'], 'wait'
+                    index += 1
+                    if index >= len(nodes):
+                        if end_mode == 1:
+                            index = loop_node
+                            if self.loopFrom is None:
+                                self.loopFrom = (frame, index)
+                        elif end_mode == 2:
+                            index, state = len(nodes) - 1, 'fall'
+                            self.playFrames = frame + FPS * 2
+                        else:
+                            index, state = len(nodes) - 1, 'stop'
+                            self.playFrames = frame
+
+            if smooth:
+                shown[0] = _chase(shown[0], pos[0], 1 / 32, 12.0, 1 / 32)
+                shown[1] = _chase(shown[1], pos[1], 1 / 32, 12.0, 1 / 32)
+            else:
+                shown = list(pos)
+            x, y = shown
+            if sine:
+                angle = (angle + sine[3]) % FULL_TURN
+                wobble = sine[1] * math.sin(angle / FULL_TURN * 2 * math.pi)
+                if sine[0]:
+                    x += wobble
+                else:
+                    y += wobble
+            offsets.append((x - ox, -y - oy))
+
+            if state == 'stop' and not smooth and not sine and self.playFrames:
+                break
+            if state == 'fall' and frame >= self.playFrames:
+                break
+
+        self.offsets = offsets or [(0.0, 0.0)]
+        if not self.playFrames:
+            self.playFrames = len(self.offsets)
+        self.endFrame = self.arrivals.get(len(nodes) - 1, self.playFrames)
+        if end_mode == 2:
+            self.notes.append('It falls away at the end (the fall is an estimate), then the preview starts again.')
+        if (w1 >> 3) & 1:
             self.notes.append('In the game it waits for its event; the preview runs as if the event is on.')
+        if path.get('loops') and end_mode != 1:
+            self.notes.append('The path is set to loop, but the controller doesn\'t loop it (set "When the last node is '
+                              'reached" to "Go to loop start").')
 
     def at(self, frame, sprite=None):
-        x, y = self.timeline.at(frame)
-        if self.sine:
-            vertical, amplitude, phase, speed = self.sine
-            wobble = amplitude * math.sin(math.radians(phase + frame * speed))
-            x, y = (x, y + wobble) if vertical else (x + wobble, y)
+        count = len(self.offsets)
+        if self.loopFrom:
+            frame = int(frame) % count
+        else:  # play, rest at the end, start again
+            frame = min(int(frame) % (count + REST_FRAMES), count - 1)
+        x, y = self.offsets[frame]
         return x, y, 0
 
     def duration(self, sprite=None):
         return self.playFrames
 
     def end_frame(self, sprite=None):
-        return getattr(self, 'endFrame', 0)
+        return self.endFrame
 
 
 class SwayMotion(Motion):
-    """Pivotal Rotation, Swaying (68) - the editor's formula (SpriteImage_ControllerSwaying)."""
+    """
+    Pivotal Rotation, Swaying (68) and its path-controlled version (116) - the editor's formula
+    (SpriteImage_ControllerSwaying). 116 sets itself up through the pendulum's second setup function,
+    which reads the arc middle rotation from nybble 8 and "reversed" from the 8 bit of nybble 9.
+    """
 
     def __init__(self, controller, area):
         super().__init__(controller, area)
         d = controller.spritedata
         self.startOffset = (d[2] & 0xF) * 22.5 + 90
-        if (d[4] >> 4) & 1:  # Reversed Movement
+        path_controlled = controller.type == 116
+        if (d[4] >> 7 if path_controlled else d[4] >> 4) & 1:  # Reversed Movement
             self.startOffset += 180
-        self.middle = (d[4] & 0xF) * 22.5
+        self.middle = ((d[3] if path_controlled else d[4]) & 0xF) * 22.5
         self.arc = (d[7] >> 4) * 22.5
         self.speed = ((d[7] & 0xF) / 0x800) * 360  # degrees of the swing's phase per frame
         if d[4] & 0x40:
@@ -566,7 +693,7 @@ class StepSpinMotion(Motion):
         super().__init__(controller, area)
         self.arc = setting_value(controller, 'Controller Spin Arc') * 22.5 or 90
         self.speed = STEP_SPIN_SPEEDS.get(setting_value(controller, 'Speed'), 2.0)
-        self.delay = max(FPS // 2, setting_value(controller, 'Delay') * DELAY_FRAMES)
+        self.delay = max(FPS // 2, STEP_SPIN_DELAYS[setting_value(controller, 'Delay') & 0xF])
         self.sign = 1 if setting_value(controller, 'Clockwise') else -1
         self.notes.append('It turns when triggered; the preview repeats the turn.')
 
