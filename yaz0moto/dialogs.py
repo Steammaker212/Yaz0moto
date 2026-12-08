@@ -2061,6 +2061,39 @@ class GameModelsGroup(QtWidgets.QGroupBox):
         return self.shown.isChecked(), self.animated.isChecked(), optional, self.quality.currentData()
 
 
+
+def scrollable(widget):
+    """widget in a frameless scroll area that scrolls up and down when it doesn't fit."""
+    area = QtWidgets.QScrollArea()
+    area.setWidget(widget)
+    area.setWidgetResizable(True)
+    area.setFrameShape(QtWidgets.QFrame.NoFrame)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+    return area
+
+
+def fit_to_screen(window, size=None, margin=0.92):
+    """
+    Resizes window to size (or its current size) but no bigger than the screen it's on (a
+    margin of it, leaving room for the taskbar and title bar), and moves it fully onto it.
+    """
+    screen = window.screen() if hasattr(window, 'screen') else None
+    if screen is None:
+        screen = QtWidgets.QApplication.primaryScreen()
+    if screen is None:
+        return
+    avail = screen.availableGeometry()
+    size = size or window.size()
+    w = min(size.width(), int(avail.width() * margin))
+    h = min(size.height(), int(avail.height() * margin))
+    if (w, h) != (window.width(), window.height()):
+        window.resize(w, h)
+    frame = window.frameGeometry()
+    x = min(max(frame.x(), avail.left()), avail.right() - frame.width() + 1)
+    y = min(max(frame.y(), avail.top()), avail.bottom() - frame.height() + 1)
+    if (x, y) != (frame.x(), frame.y()):
+        window.move(x, y)
+
 class PreferencesDialog(QtWidgets.QDialog):
     """
     Dialog which lets you customize Miyamoto
@@ -2096,11 +2129,11 @@ class PreferencesDialog(QtWidgets.QDialog):
         self.gamesTab = self.gameSetupTab
         self.modsTab = self.gameSetupTab
 
-        self.tabWidget.addTab(self.generalTab, 'General')
-        self.tabWidget.addTab(self.gameSetupTab, 'Game Setup')
-        self.tabWidget.addTab(self.toolbarTab, 'Toolbar')
-        self.tabWidget.addTab(self.themesTab, 'Themes')
-        self.tabWidget.addTab(self.resourcesTab, 'Resources')
+        # Each tab scrolls, so the dialog fits small and scaled screens
+        for tab, name in ((self.generalTab, 'General'), (self.gameSetupTab, 'Game Setup'),
+                          (self.toolbarTab, 'Toolbar'), (self.themesTab, 'Themes'),
+                          (self.resourcesTab, 'Resources')):
+            self.tabWidget.addTab(scrollable(tab), name)
 
         # Create the buttonbox
         buttonBox = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
@@ -2116,6 +2149,12 @@ class PreferencesDialog(QtWidgets.QDialog):
 
         # Update it
         self.tabChanged()
+        # As big as the longest tab (no scrolling) where the screen has room, else as big as it allows
+        tabs = [self.tabWidget.widget(i) for i in range(self.tabWidget.count())]
+        extra_w = max(t.widget().sizeHint().width() + t.verticalScrollBar().sizeHint().width() for t in tabs)             - self.tabWidget.currentWidget().sizeHint().width()
+        extra_h = max(t.widget().sizeHint().height() for t in tabs) - self.tabWidget.currentWidget().sizeHint().height()
+        hint = self.sizeHint()
+        fit_to_screen(self, QtCore.QSize(hint.width() + max(0, extra_w), hint.height() + max(0, extra_h)))
 
     def needsRestart(self):
         """Returns True if the user changed a setting that requires a restart (theme, toolbar, actor notes, or info icons)."""
@@ -2144,7 +2183,7 @@ class PreferencesDialog(QtWidgets.QDialog):
         """
         Handles the current tab being changed
         """
-        self.infoLabel.setText(self.tabWidget.currentWidget().info)
+        self.infoLabel.setText(self.tabWidget.currentWidget().widget().info)
 
     def getGeneralTab(self):
         """Returns the General tab — merged General, Editor, and Tilesets sections."""
@@ -2322,8 +2361,16 @@ class PreferencesDialog(QtWidgets.QDialog):
                 vbox.addWidget(editor_group)
 
                 # ── Tilesets section ─────────────────────────────────────────
-                self.useRGBA8 = QtWidgets.QCheckBox('Use RGBA8 lossless compression')
+                self.useRGBA8 = QtWidgets.QCheckBox('Use RGBA8 lossless compression (Wii U)')
                 self.useRGBA8.setChecked(globals.UseRGBA8)
+                self.useRGBA8.setToolTip(
+                    'How Wii U tilesets (Pa1 to Pa3) are saved.<br><br>'
+                    '<b>Off</b> (as the game does): DXT5/BC3, a lossy compression. Tiles can get slightly '
+                    'blocky or change colour a little, but the file is 4 times smaller.<br>'
+                    '<b>On</b>: RGBA8, every pixel exactly as drawn, at 4 times the size. Use it for custom '
+                    'tiles with fine detail, smooth gradients or soft transparency.<br><br>'
+                    'The game reads both. Levels have a size limit, so leave it off unless the tiles need it. '
+                    'Pa0 and Deluxe tilesets are always saved as RGBA8.')
 
                 self.alwaysRepack = QtWidgets.QCheckBox('Always repack tilesets on level save')
                 self.alwaysRepack.setChecked(setting('OverrideTilesetSaving', False))

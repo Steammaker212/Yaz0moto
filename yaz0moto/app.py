@@ -6456,6 +6456,10 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         t = event.type()
         if t == QtCore.QEvent.KeyPress and event.key() == Qt.Key_Escape and self.CloseFrontWindowOnEscape(obj):
             return True
+        if t == QtCore.QEvent.Show and isinstance(obj, QtWidgets.QDialog) and obj.isWindow():
+            # No dialog is bigger than the screen or off it (small, or scaled, screens)
+            from .dialogs import fit_to_screen
+            fit_to_screen(obj)
         dock = getattr(self, 'propEditorDock', None)  # this also filters the whole app, from before it exists
         if obj is dock and dock.isFloating():
             t = event.type()

@@ -62,6 +62,7 @@
 - Changing the theme, style, UI scale, toolbar, actor notes or info icons, or turning mods on or off in Preferences, asks to restart Yaz0moto (**Restart Now** or **Restart Later**) and opens the level again where it was (same file, same area, unsaved changes kept). Unsaved tileset changes are saved first. Undo history starts fresh after the restart
 
 ## Fixes
+- Preferences fits on any screen: each tab scrolls when it does not fit (small screens, high display scaling), and the window opens as big as its content where the screen has room. No dialog opens bigger than the screen or off it. The RGBA8 option now says it is for Wii U tilesets, with a tooltip explaining it.
 - Quick Paint presets kept their parts from the Game tab only until Yaz0moto was restarted: those parts were dropped when the presets were loaded, so a preset whose fill came from the Game tab couldn't paint any more
 - The updater no longer offers nightly builds an older release (it had replaced nightlies with v1.2.0, which then crashed at every start with "Theme folder not found: Yaz0moto" because that theme is newer than v1.2.0). Nightly builds now follow the nightly channel by default, and are only offered releases published after they were built
 - Opening a Wii U level in Deluxe mode (or a Deluxe level in Wii U mode) now offers to switch to that game and opens it, instead of only refusing
