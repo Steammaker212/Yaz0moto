@@ -37,6 +37,7 @@ from yaz0moto import globals  # noqa: E402
 from yaz0moto.misc import JsonSettings  # noqa: E402
 globals.settings = JsonSettings(os.path.join(tempfile.mkdtemp(), 'settings.json'))
 from yaz0moto import dvrender  # noqa: E402
+from yaz0moto import dvgl  # noqa: E402
 from yaz0moto import gamedefs  # noqa: E402
 
 results = []
@@ -293,6 +294,16 @@ if os.path.isfile(wiiuModel) and os.path.isfile(dxModel):
     check('Wii U model: same meshes as Deluxe', sorted(m.name for m in wMeshes) == sorted(m.name for m in dMeshes))
     check('Wii U model: every colour texture decoded', all(m.texture in wTex for m in wMeshes if m.texture))
     check('Wii U model: same camera parameters as Deluxe', wCam == dCam)
+    check("Background fog read (the forest's Fog1)", 1 in dCam.get('fog', {}) and len(dCam['fog'][1]) == 4)
+    # The game's shader settings: from the Wii U archive's .sharc, and bundled for Deluxe
+    for label, meshes in (('Wii U', wMeshes), ('Deluxe', dMeshes)):
+        shaded = [m for m in meshes if m.material is not None and m.material.shader]
+        check('%s background materials have the game shader settings' % label, len(shaded) == len(meshes))
+    rays = next(m for m in dMeshes if m.material.name == 'hikari_01').material.shader
+    check('Shader settings read (the rays: 2 TEV stages, 1 distortion stage)',
+          rays.get('tev_stage_num') == '2' and rays.get('ind_stage_num') == '1')
+    vertex, fragment = dvgl.tevShaderSources(rays, 2)
+    check('A shader is built from them', 'indOffset0' in fragment and 'vTC0' in vertex)
     wv = {m.name: len(m.positions) for m in wMeshes}
     check('Wii U model: same vertex counts', wv == {m.name: len(m.positions) for m in dMeshes})
     wBox = [min(p[1] for m in wMeshes for p in m.positions), max(p[1] for m in wMeshes for p in m.positions)]
@@ -308,6 +319,12 @@ if os.path.isfile(wiiuModel) and os.path.isfile(dxModel):
     check('Wii U zone render covers the zone', opaque > 0.9 * (image.width() // 16) * (image.height() // 16))
 else:
     print('SKIP real models (dumps not found)')
+
+# Light maps: the lava background's half-Lambert light (power 1.1) used to fail on a rounding
+# error's negative base (a complex number), dropping the game's lighting for the model's own
+lavaRomfs = os.path.dirname(os.path.dirname(dxModel))
+if os.path.isfile(os.path.join(lavaRomfs, 'DistantView', 'dv_Yougan.envset')):
+    check('Lava background gets its own light maps', 'lm_01m' in dvrender.loadEnvironmentLightmaps(lavaRomfs, 'Yougan'))
 
 failed = [label for label, ok in results if not ok]
 print('\n%d/%d passed' % (len(results) - len(failed), len(results)))

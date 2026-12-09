@@ -35,6 +35,7 @@ The BFRES layouts follow Switch Toolbox's BfresLibrary (Switch version 8, Wii U 
 """
 
 import copy
+import json
 import math
 import os
 import re
@@ -62,6 +63,7 @@ class DistantViewMaterial:
         self.params = params          # {shader parameter name: (floats)}
         self.anim = None              # MaterialAnim or None
         self.wrap = {}                # {sampler name: (U, V)}: 'repeat', 'mirror' or 'clamp'
+        self.shader = None            # the background shader's settings (parseShaderArchive), if known
 
     def info(self, name, default=None):
         """
@@ -444,6 +446,20 @@ class MaterialAnim:
         self.frameCount = frameCount
         self.loop = loop
         self.params = {}  # {name: [(byte offset, constant float or AnimCurve)]}
+
+    def introLength(self, params):
+        """
+        How many frames the animation's opening takes when its values change at first and
+        then hold to the end (a fade-in, like the cover over Iggy's boss room fading out),
+        else 0. Previews start after it: they would otherwise show the cover.
+        """
+        end = self.frameCount - 1  # (a looping one's frameCount is its frame 0 again)
+        if end < 600:
+            return 0
+        last, middle = self.apply(params, end), self.apply(params, end // 2)
+        if self.apply(params, 0) == last or middle != last:
+            return 0
+        return end // 2
 
     def apply(self, params, frame):
         """
@@ -1313,6 +1329,80 @@ def parseCameraParams(data):
     return params
 
 
+def parseFog(data):
+    """
+    Reads the fog of a background (the dv_*.baglenv in its archive): {index: (start,
+    end, (r, g, b), direction)} for each enabled fog ("Fog1" is index 1), Start and End
+    being distances from the camera along the (unit) direction: (0, 0, -1) is depth in
+    front of it, others slant (the desert clouds' rises from below). Materials use fog
+    fog_index + 1.
+    """
+    fogs = {}
+    env = _parseAAMP(data)
+    for obj in env['lists'].get(_crc('Fog'), {'objs': {}})['objs'].values():
+        name = obj.get(_crc('name')) or ''
+        if obj.get(_crc('enable')) and name[3:].isdigit():
+            color = tuple(obj.get(_crc('Color'), (1.0, 1.0, 1.0, 1.0))[:3])
+            direction = tuple(obj.get(0xBCBB5310, (0.0, 0.0, -1.0))[:3])
+            length = math.sqrt(sum(c * c for c in direction)) or 1.0
+            fogs[int(name[3:])] = (float(obj.get(_crc('Start'), 0.0)), float(obj.get(_crc('End'), 1.0)), color,
+                                   tuple(c / length for c in direction))
+    return fogs
+
+
+# The settings of the game's background shader ("Wii_UBER", an emulation of the Wii's
+# TEV pipeline) that decide how each material is drawn: texture coordinates, the vertex
+# colour channel, indirect (distortion) stages and the TEV stages themselves
+_SHADER_SETTING = re.compile(r'(fog_index|channel_num|chan_ctrl\d_\w+|tex_coord_num|tex_coord\d_(func|src_param|mtx)'
+                             r'|ind_stage_num|ind_stage\d_tex_(map|coord)_order|tev_stage_num|stage\d_\w+'
+                             r'|stage_(color|alpha)\d_\w+|stage_ind\d_offset)$')
+
+
+def parseShaderArchive(data):
+    """
+    The background shader's settings for each material, from a Wii U background's
+    .sharc (its shader archive: one program per material, its settings stored as
+    "name\\0value\\0" macros): {material name: {setting: value}}
+    """
+    runs = [(m.start(), m.end(), m.group(1).decode('ascii')) for m in re.finditer(rb'([\x20-\x7e]+)\x00', data)]
+    programs, current = {}, None
+    for i in range(1, len(runs) - 1):
+        start, end, name = runs[i]
+        valueStart, _, value = runs[i + 1]
+        if valueStart != end:
+            continue
+        if name == 'fog_index':
+            current = programs.setdefault(runs[i - 1][2], {})
+        if current is not None and _SHADER_SETTING.match(name):
+            current[name] = value
+    return {name: settings for name, settings in programs.items() if 'tev_stage_num' in settings}
+
+
+_bundledShaders = None
+
+
+def bundledShaderSettings(background):
+    """
+    The shader settings of a Nintendo background's materials ({material: settings}),
+    for Deluxe backgrounds, whose archives don't have them (yaz0data/games/NSMBU/
+    dvshaders.json, read from the Wii U backgrounds: their materials are the same)
+    """
+    global _bundledShaders
+    if _bundledShaders is None:
+        _bundledShaders = {}
+        try:
+            from . import globals
+            path = os.path.join(globals.miyamoto_path, 'yaz0data', 'games', 'NSMBU', 'dvshaders.json')
+            with open(path, encoding='utf-8') as f:
+                data = json.load(f)
+            configs = data['configs']
+            _bundledShaders = {bg: {mat: configs[i] for mat, i in mats.items()}
+                               for bg, mats in data['backgrounds'].items()}
+        except Exception:
+            pass
+    return _bundledShaders.get(background, {})
+
+
 def _crc(name):
     return zlib.crc32(name.encode())
 
@@ -1468,21 +1558,32 @@ def loadEnvironmentLightmaps(romfs, name):
             lightsOf[index] = found
         return lightsOf[index]
 
-    out = {}
+    # The background's own directional lights, for materials lit per vertex
+    out = {'': [(tuple(obj.get(_crc('Direction'), (0.0, -1.0, 0.0))[:3]),
+                 tuple(c * obj.get(_crc('Intensity'), 1.0) for c in (obj.get(_crc('DiffuseColor')) or (1.0, 1.0, 1.0))[:3]))
+                for kind, obj in lights(5).values() if kind == 'DirectionalLight']}
     for lightmap in maps['lists'].values():
         header = next(iter(lightmap['objs'].values()), {})
         mapName = header.get(_crc('name'))
         entries = next(iter(lightmap['lists'].values()), {'objs': {}})['objs'].values()
         if mapName:
             suffix = re.sub(r'^lm_\d*', '', mapName)
-            out[mapName] = _bakeLightmap(entries, lights(envIndex.get(suffix, 5)))
+            out[mapName] = _bakeLightmap(entries, lights(envIndex.get(suffix, 5)), header)
     return out
 
 
-def _bakeLightmap(entries, lights):
+def _bakeLightmap(entries, lights, header=None):
     """
-    Renders a light map: a sphere map of the summed light for every surface direction
+    Renders a light map: a sphere map of the summed light for every surface direction.
+    Its alpha is the rim light (header: rim_enable, rim_effect, rim_width, rim_pow),
+    which the game's shader adds on top for some materials (Peach's castle's walls): 0
+    facing the camera, rising towards the silhouette
     """
+    header = header or {}
+    rimOn = bool(header.get(_crc('rim_enable'), False))
+    rimEffect = header.get(_crc('rim_effect'), 0.0) or 0.0
+    rimWidth = header.get(_crc('rim_width'), 1.0) or 1.0
+    rimPow = header.get(_crc('rim_pow'), 1.0) or 1.0
     contributions = []
     for entry in entries:
         light = lights.get(entry.get(_crc('name')))
@@ -1518,12 +1619,18 @@ def _bakeLightmap(entries, lights):
                     f = 1.0
                 else:
                     t = nx * toLight[0] + ny * toLight[1] + nz * toLight[2]
-                    f = t * 0.5 + 0.5 if lut == 'Half-Lambert' else max(t, 0.0)
-                    f **= power
+                    # (never below 0: a fractional power of a rounding error's negative is complex).
+                    # A hemisphere light blends evenly from its colour to its back side's
+                    # (the desert clouds': with a power it would be black facing the camera)
+                    if lut == 'Hemisphere':
+                        f = t * 0.5 + 0.5
+                    else:
+                        f = max(t * 0.5 + 0.5 if lut == 'Half-Lambert' else t, 0.0) ** power
                 for i in range(3):
-                    rgb[i] += color[i] * f + (backside[i] * (1 - f) if lut == 'Half-Lambert' else 0.0)
+                    rgb[i] += color[i] * f + (backside[i] * (1 - f) if lut in ('Half-Lambert', 'Hemisphere') else 0.0)
 
-            image.setPixelColor(px, py, QtGui.QColor(*(min(255, int(c * 255)) for c in rgb), 255))
+            rim = rimEffect * min(1.0, (1.0 - nz) * rimWidth) ** rimPow if rimOn else 0.0
+            image.setPixelColor(px, py, QtGui.QColor(*(min(255, int(c * 255)) for c in rgb), min(255, int(rim * 255))))
     return image
 
 
@@ -1544,6 +1651,7 @@ def loadDistantView(path):
             lightmaps = loadEnvironmentLightmaps(romfs, base[3:].split('.')[0])
         except Exception:
             lightmaps = {}
+        camera['lights'] = lightmaps.pop('', [])
         for name, image in lightmaps.items():
             if name in textures:
                 textures[name] = image
@@ -1584,6 +1692,8 @@ def loadModelArchive(data, label, animName=None, modelName=None, textureSwaps=No
 
     bfres = None
     camera = {}
+    fog = None
+    shaders = None
     for item in arc.contents:
         if not isinstance(item, SarcLib.File):
             continue
@@ -1591,6 +1701,18 @@ def loadModelArchive(data, label, animName=None, modelName=None, textureSwaps=No
             bfres = bytes(item.data)
         elif item.name.endswith('.camera'):
             camera = parseCameraParams(bytes(item.data))
+        elif item.name.endswith('.baglenv'):
+            try:
+                fog = parseFog(bytes(item.data))
+            except Exception:
+                fog = None
+        elif item.name.endswith('.sharc'):
+            try:
+                shaders = parseShaderArchive(bytes(item.data))
+            except Exception:
+                shaders = None
+    if fog:
+        camera['fog'] = fog
 
     if bfres is None:
         raise ValueError('No BFRES found in %s' % label)
@@ -1601,6 +1723,15 @@ def loadModelArchive(data, label, animName=None, modelName=None, textureSwaps=No
         meshes = [m for m in meshes if m.modelName == modelName]
         if not meshes:
             raise ValueError('No model %s in %s' % (modelName, label))
+
+    # Backgrounds: each material's shader settings (Deluxe: the Wii U background's, bundled)
+    base = os.path.basename(str(label))
+    if base.startswith('dv_'):
+        if not shaders:
+            shaders = bundledShaderSettings(base[3:].split('.')[0])
+        for m in meshes:
+            if m.material is not None and shaders.get(m.material.name):
+                m.material.shader = shaders[m.material.name]
 
     if textureSwaps:
         for m in meshes:

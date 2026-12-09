@@ -45,6 +45,11 @@
   zone like the game's BgCam, drawn at level scale), with options in Preferences > General >
   Background Preview (fill view, free camera, offsets, base-game folders for mods that only
   ship some backgrounds). Tests: `tests/bgposition_test.py`.
+- Nintendo's backgrounds draw with the game's own shader logic: each material's TEV settings
+  (`dvrender.parseShaderArchive`, from a Wii U archive's `.sharc`; for Deluxe the bundled
+  `yaz0data/games/NSMBU/dvshaders.json`, read from the Wii U backgrounds) build a per-material
+  shader (`dvgl.tevShaderSources`), with the background's fog, lights and light maps (alpha =
+  rim light). Materials without settings (mods' own models) use the older approximate shader.
 
 ### Sprite settings research (nybbles) (`yaz0data/games/NSMBU/spritedata.xml`)
 - Unknown sprite settings were decoded from the decompiled Deluxe main module, checked against

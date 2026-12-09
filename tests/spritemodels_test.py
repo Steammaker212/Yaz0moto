@@ -188,7 +188,8 @@ mesh.skeleton = skeleton
 mesh.boneIndex = 1
 plain = dvgl.buildArrays([mesh])[0]
 skinned = dvgl.buildArrays([mesh], skinned=True)[0]
-check('skinned arrays have the skinning floats', len(skinned[0]) == 3 * 20 * 4 and len(plain[0]) == 3 * 12 * 4)
+check('skinned arrays have the skinning floats', len(skinned[0]) == 3 * dvgl._SKINNED_FLOATS * 4 and len(plain[0]) == 3 * dvgl._VERTEX_FLOATS * 4
+      and dvgl._SKINNED_FLOATS == 20)
 check('a whole mesh follows its bone', dvgl._skinning(mesh)[0] == ((1.0, 0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0)))
 mesh.skinCount, mesh.skinIndices = 1, [(2,), (1,), (0,)]
 check('rigid skinning picks the matrix list\'s bone', [s[0][0] for s in dvgl._skinning(mesh)] == [0.0, 1.0, 1.0])
