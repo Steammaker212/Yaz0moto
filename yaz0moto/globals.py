@@ -130,6 +130,7 @@ CurrentLevelNameForAutoOpenScript = 'AAAAAAAAAAAAAAAAAAAAAAAAAA'
 TileWidth = 60
 szsData = {}
 UseRGBA8 = False
+RenamedTilesets = {}  # Deluxe: {level file: {new tileset name: (file it's still read from, name inside)}}
 NumSprites = 0
 TilesetEdited = False
 IsNSMBUDX = False

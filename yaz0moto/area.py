@@ -159,8 +159,20 @@ class AbstractArea:
         self.sprites = sprites
 
     def save(self, isNewArea=False, sprite_type_remap=None):
-        course = remap_course_sprite_types(self.course, sprite_type_remap or {})
+        course = remap_course_sprite_types(self._withTilesetNames(self.course), sprite_type_remap or {})
         return (course, self.L0, self.L1, self.L2)
+
+    def _withTilesetNames(self, course):
+        """
+        The course data with block 1 holding this area's tileset names: they can change without
+        the area being opened (Save As gives a copied level its own tilesets).
+        """
+        offset, size = struct.unpack_from(FMT(SID.CourseBlock), course, 0)
+        names = b''.join((getattr(self, 'tileset%d' % i, '') or '').encode('latin-1')[:32].ljust(32, b'\0')
+                         for i in range(4))
+        if size != len(names) or offset + size > len(course) or course[offset:offset + size] == names:
+            return course
+        return course[:offset] + names + course[offset + size:]
 
 
 class Area_NSMBU(AbstractArea):

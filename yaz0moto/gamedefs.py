@@ -280,15 +280,24 @@ class MiyamotoGameDefinition:
     def GetUnitPaths(self):
         """
         Deluxe only: the existing "Unit" folders (where tilesets live) that sit next to
-        each game/mod "Course" folder, most specific (mods) first.
+        each game/mod "Course" folder, most specific (mods) first. The one next to the open
+        level's own folder comes before them all: a level opened from a mod (an emulator's
+        romfs, say) uses that mod's tilesets, and edited ones are saved there, never into
+        the game folder.
         """
         units = []
+        level = getattr(globals.mainWindow, 'fileSavePath', None) if self.isDX else None
+        if level and isinstance(level, str):
+            unit = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(level))), 'Unit')
+            if os.path.isdir(unit):
+                units.append(unit)
+
         for path in reversed(self.GetGamePaths()):
             if not path:
                 continue
 
             unit = os.path.join(os.path.dirname(os.path.normpath(path)), 'Unit')
-            if os.path.isdir(unit) and unit not in units:
+            if os.path.isdir(unit) and os.path.normcase(os.path.abspath(unit)) not in                     [os.path.normcase(os.path.abspath(u)) for u in units]:
                 units.append(unit)
 
         return units

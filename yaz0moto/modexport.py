@@ -62,6 +62,41 @@ def native_tileset_name(level, slot, area):
     return 'Pa%d_%s_%d' % (slot, level, area)
 
 
+IN_USE_HINT = ('Windows won\'t replace a file another program has open: close any program using these files '
+               '(an emulator running the game keeps a mod\'s files open), then try again.')
+
+
+def write_error(e):
+    """
+    (text, in use) for an error writing a file: in use means Windows refused because another
+    program has it open (an emulator running the game), or it is read-only.
+    """
+    text = getattr(e, 'strerror', None) or str(e)
+    in_use = isinstance(e, PermissionError) or getattr(e, 'winerror', None) in (5, 32, 33)
+    return ('in use by another program, or read-only' if in_use else text), in_use
+
+
+# A tileset named the game's way after a level and area: Pa1_1-1_3
+NATIVE_TILESET_NAME = re.compile(r'^Pa([1-3])_(\d+-\d+)_(\d+)$')
+
+
+def borrowed_tilesets(areas, level):
+    """
+    Deluxe: the tilesets (slots 1-3) a level saved as `level` ("1-4") would still load by
+    another level's name (Pa1_1-1_1 in a copy of 1-1): [(area, slot, name, own name)], own
+    name being what the game calls that slot of `level` (Pa1_1-4_1). Names of other kinds
+    (Yaz0moto's Pa1_<hash>, a mod's own names) are already the level's own and are left alone.
+    """
+    out = []
+    for number, area in enumerate(areas, 1):
+        for slot in range(1, 4):
+            name = getattr(area, 'tileset%d' % slot, '') or ''
+            match = NATIVE_TILESET_NAME.match(name)
+            if match and match.group(2) != level:
+                out.append((area, slot, name, native_tileset_name(level, slot, number)))
+    return out
+
+
 # Preferences > General > Tilesets > Export tileset names
 TILESET_NAMES_ROMFS = 'romfs'        # what the game calls them in romfs/Unit (Pa1_1-1_3)
 TILESET_NAMES_INTERNAL = 'internal'  # the names Yaz0moto saves them with (Pa1_BD7694AD00800DD4,

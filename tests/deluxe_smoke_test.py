@@ -76,6 +76,39 @@ check('game paths exclude the Wii U base', [p for p in globals.gamedef.GetGamePa
 check('Unit folder resolved', globals.gamedef.GetUnitPaths() == [unit])
 check('tileset file found', globals.gamedef.FindTilesetFile(name) == os.path.join(unit, name + '.szs'))
 check('HasTileset true/false', T.HasTileset(name) and not T.HasTileset('Pa1_nope'))
+
+# A level opened from a mod's romfs (an emulator's, say) uses that mod's Unit folder first
+mod = os.path.join(os.path.dirname(os.path.dirname(course)), 'modromfs')
+os.makedirs(os.path.join(mod, 'Course')); os.makedirs(os.path.join(mod, 'Unit'))
+with open(os.path.join(mod, 'Unit', name + '.szs'), 'wb') as f:
+    f.write(open(os.path.join(unit, name + '.szs'), 'rb').read())
+import types
+_mw = globals.mainWindow
+globals.mainWindow = types.SimpleNamespace(fileSavePath=os.path.join(mod, 'Course', '1-4.sarc'))
+check('the Unit folder next to the open level comes first',
+      globals.gamedef.GetUnitPaths() == [os.path.join(mod, 'Unit'), unit]
+      and globals.gamedef.FindTilesetFile(name) == os.path.join(mod, 'Unit', name + '.szs'))
+globals.mainWindow = types.SimpleNamespace(fileSavePath=os.path.join(course, '1-1.sarc'))
+check('...and a level in the game folder lists that Unit folder once', globals.gamedef.GetUnitPaths() == [unit])
+globals.mainWindow = _mw
+
+# Save As 1-1 -> 1-4: the tilesets it borrows by another level's name get the level's own names
+from yaz0moto.modexport import borrowed_tilesets
+_a1 = types.SimpleNamespace(tileset0='Pa0_jyotyu', tileset1='Pa1_1-1_1', tileset2='Pa2_1-1_1', tileset3='')
+_a2 = types.SimpleNamespace(tileset0='Pa0_jyotyu', tileset1='Pa1_1-4_2', tileset2='Pa2_BD7694AD00800DD4', tileset3='Pa3_custom')
+check('Save As: names borrowed from another level are renamed, own/hash/custom names kept',
+      [(s, old, new) for _, s, old, new in borrowed_tilesets([_a1, _a2], '1-4')]
+      == [(1, 'Pa1_1-1_1', 'Pa1_1-4_1'), (2, 'Pa2_1-1_1', 'Pa2_1-4_1')])
+from yaz0moto import area as _area
+_ab = _area.AbstractArea()
+_names = b''.join(n.ljust(32, b'\0') for n in (b'Pa0_jyotyu', b'Pa1_1-1_2', b'', b''))
+_course = struct.pack('<II', 15 * 8, 128) + bytes(14 * 8) + _names + b'rest'
+_ab.tileset0, _ab.tileset1, _ab.tileset2, _ab.tileset3 = 'Pa0_jyotyu', 'Pa1_1-4_2', '', ''
+_out = _ab._withTilesetNames(_course)
+check('an area that is not open saves its changed tileset names',
+      _out[152:184].rstrip(b'\0') == b'Pa1_1-4_2' and len(_out) == len(_course) and _out.endswith(b'rest'))
+_ab.tileset1 = 'Pa1_1-1_2'
+check('...and its data unchanged when they are not', _ab._withTilesetNames(_course) == _course)
 from yaz0moto.verifications import isValidGamePath
 open(os.path.join(course, '1-1.sarc'), 'wb').write(b'x')
 check('isValidGamePath(DX) needs Course+Unit', isValidGamePath(course, 'NSMBUDX'))

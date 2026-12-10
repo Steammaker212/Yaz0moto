@@ -24,7 +24,7 @@ Qt = QtCore.Qt
 
 from . import globals
 from . import misc
-from .modexport import (NOT_NATIVE_WARNING, TILESET_NAMES_INTERNAL, export_level, native_tileset_name,
+from .modexport import (IN_USE_HINT, NOT_NATIVE_WARNING, TILESET_NAMES_INTERNAL, export_level, native_tileset_name, write_error,
                         tilesetExportNames, warn_not_native)
 from .gtx import RAWtoGTX
 import SarcLib
@@ -626,11 +626,7 @@ class TilesetEditor(QtWidgets.QWidget):
             except ValueError as e:
                 QtWidgets.QMessageBox.warning(self.window, 'Export Error', str(e))
                 return
-            if self.slot:
-                globals.mainWindow.UseExportedTilesets([(globals.Area, self.slot, name)], os.path.dirname(fn), self.window)
-                self.name = name
-                self.window.updateTabTitle(self)
-            return
+            return  # an export never changes which tileset the level uses
 
         fn = QtWidgets.QFileDialog.getSaveFileName(self.window, 'Choose a new filename', '', 'All files (*)')[0]
         if fn == '': return
@@ -5568,7 +5564,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         misc.setSetting('LastTilesetExportDir', folder)
 
-        written, failed, tilesets = [], [], []
+        written, failed = [], []
+        inUse = False
         for editor in self.editors:
             if editor.con and not editor.isDirty:
                 continue
@@ -5584,21 +5581,18 @@ class MainWindow(QtWidgets.QMainWindow):
                 else:
                     yaz0.writeFile(path, data)
                 written.append(os.path.basename(path))
-                # A renamed tileset only loads in the game if the level uses the new name
-                if (editor.slot and not editor.con and (tilesetExportNames() == TILESET_NAMES_INTERNAL
-                                                        or export_level(globals.mainWindow.fileTitle))):
-                    tilesets.append((globals.Area, editor.slot, name))
             except (OSError, ValueError) as e:
-                failed.append('%s: %s' % (name or editor.name, e))
+                failed.append('%s: %s' % (name or editor.name, write_error(e)[0]))
+                inUse = inUse or write_error(e)[1]
 
         message = 'Exported %d tileset(s) to:\n%s' % (len(written), folder)
         if written:
             message += '\n\n' + '\n'.join(written)
         if failed:
-            QtWidgets.QMessageBox.warning(self, 'Export All Tilesets', message + '\n\nCould not export:\n' + '\n'.join(failed))
+            QtWidgets.QMessageBox.warning(self, 'Export All Tilesets', message + '\n\nCould not export:\n' + '\n'.join(failed)
+                                          + ('\n\n' + IN_USE_HINT if inUse else ''))
         else:
             QtWidgets.QMessageBox.information(self, 'Export All Tilesets', message)
-        globals.mainWindow.UseExportedTilesets(tilesets, folder, self)
 
     def saveCurrentTileset(self):
         editor = self.tabs.currentWidget()

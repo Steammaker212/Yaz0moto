@@ -1857,9 +1857,52 @@ def HasTileset(name):
         return False
 
     if globals.IsNSMBUDX:
-        return globals.gamedef.FindTilesetFile(name) is not None
+        return TilesetSource(name) is not None
 
     return name in globals.szsData
+
+
+def _levelKey(path):
+    return os.path.normcase(os.path.abspath(path)) if isinstance(path, str) and path else None
+
+
+def RenameLevelTilesets(path, renames):
+    """
+    Deluxe: the level saved at `path` now asks for its tilesets by new names
+    ({new name: old name}, Save As 1-1 as 1-4: {'Pa1_1-4_1': 'Pa1_1-1_1'}). Until files with the new
+    names are exported, the editor keeps showing what the old names show now. Kept for this
+    session, for this level file (switching areas reopens it).
+    """
+    sources = {}
+    for new, old in renames.items():
+        source = TilesetSource(old)
+        if source is not None:
+            sources[new] = source
+    key = _levelKey(path)
+    if key:
+        globals.RenamedTilesets.setdefault(key, {}).update(sources)
+    return sources
+
+
+def ForgetRenamedTileset(name):
+    """The tileset `name` was exported where the level finds it: read it from there from now on."""
+    key = _levelKey(getattr(globals.mainWindow, 'fileSavePath', None))
+    if key in globals.RenamedTilesets:
+        globals.RenamedTilesets[key].pop(name, None)
+
+
+def TilesetSource(name):
+    """
+    Deluxe: (path, name inside the file) of the tileset the open level asks for as `name`, or
+    None: the file in the nearest Unit folder, unless Save As gave the tileset a new name that
+    hasn't been exported yet (then the file it was copied from, which has the old name inside).
+    """
+    key = _levelKey(getattr(globals.mainWindow, 'fileSavePath', None))
+    renamed = globals.RenamedTilesets.get(key, {}).get(name)
+    if renamed is not None and os.path.isfile(renamed[0]):
+        return renamed
+    path = globals.gamedef.FindTilesetFile(name)
+    return (path, name) if path else None
 
 
 def GetTilesetArchiveData(name):
@@ -1873,9 +1916,10 @@ def GetTilesetArchiveData(name):
     if not globals.IsNSMBUDX:
         return globals.szsData.get(name)
 
-    path = globals.gamedef.FindTilesetFile(name)
-    if path is None:
+    source = TilesetSource(name)
+    if source is None:
         return None
+    path, inner = source
 
     with open(path, 'rb') as file:
         data = file.read()
@@ -1883,6 +1927,8 @@ def GetTilesetArchiveData(name):
     if data[:4] == b'Yaz0':
         data = yaz0.decompressFASTYZ(data)
 
+    if data and inner != name:
+        data = RenameTilesetDX(data, name)
     return data or None
 
 

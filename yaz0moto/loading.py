@@ -503,7 +503,7 @@ def _OpenTilesetWiiU(name):
         except Exception:
             return None
 
-    return sarc, img, nml, colldata, loadAnimation, '>HBBH'
+    return sarc, img, nml, colldata, loadAnimation, '>HBBH', name
 
 
 def _OpenTilesetDX(name):
@@ -512,7 +512,9 @@ def _OpenTilesetDX(name):
     holding a BFRES with the tile textures as BNTX.
     Returns (sarc, img, nml, colldata, loadAnimation, indexFormat), or False on error.
     """
-    path = globals.gamedef.FindTilesetFile(name)
+    from .tileset import TilesetSource
+    source = TilesetSource(name)
+    path, inner = source if source else (None, name)
     if path is None:
         QtWidgets.QMessageBox.warning(
             None, 'Missing tileset',
@@ -533,12 +535,12 @@ def _OpenTilesetDX(name):
         sarc.load(sarcdata)
 
         bfresdata = sarc['output.bfres'].data
-        colldata = sarc['BG_chk/d_bgchk_%s.bin' % name].data
+        colldata = sarc['BG_chk/d_bgchk_%s.bin' % inner].data
 
         # load in the textures
         bntx = loadBNTXFromBFRES(bfresdata)
-        img = loadTexFromBNTX(bntx, name)
-        nml = loadTexFromBNTX(bntx, name + '_nml')
+        img = loadTexFromBNTX(bntx, inner)
+        nml = loadTexFromBNTX(bntx, inner + '_nml')
 
     except Exception as e:
         QtWidgets.QMessageBox.warning(
@@ -553,7 +555,7 @@ def _OpenTilesetDX(name):
         except Exception:
             return None
 
-    return sarc, img, nml, colldata, loadAnimation, '<HBBH'
+    return sarc, img, nml, colldata, loadAnimation, '<HBBH', inner
 
 
 def _LoadTileset(idx, name):
@@ -569,7 +571,7 @@ def _LoadTileset(idx, name):
     if not source:
         return source
 
-    sarc, img, nml, colldata, loadAnimation, indexFormat = source
+    sarc, img, nml, colldata, loadAnimation, indexFormat, inner = source
 
     # Divide it into individual tiles and
     # add collisions at the same time
@@ -648,8 +650,8 @@ def _LoadTileset(idx, name):
     # Load the object definitions
     defs = [None] * 256
 
-    indexfile = sarc['BG_unt/%s_hd.bin' % name].data
-    deffile = sarc['BG_unt/%s.bin' % name].data
+    indexfile = sarc['BG_unt/%s_hd.bin' % inner].data
+    deffile = sarc['BG_unt/%s.bin' % inner].data
     objcount = len(indexfile) // 6
     if objcount > len(defs):
         # Levels store an object's number in a byte, so they can't use any more

@@ -3890,6 +3890,10 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
             fn = (os.path.splitext(fn)[0] if fn.lower().endswith('.szs') else fn) + '.sarc'
         setSetting('LastFilePath', os.path.dirname(fn))
 
+        # Saved under another level's name (1-1 as 1-4): it asks for that level's tilesets.
+        # Done while the level still loads tilesets from where it was opened.
+        own = self._giveLevelOwnTilesets(fn)
+
         # Switch to the new name only once the level is actually written there
         oldPath, oldTitle = self.fileSavePath, self.fileTitle
         self.fileSavePath = fn
@@ -3897,6 +3901,8 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
 
         def failed():
             self.fileSavePath, self.fileTitle = oldPath, oldTitle
+            if own:
+                own['undo']()
             return False
 
         name = None
@@ -3919,7 +3925,51 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
             return failed()
 
         self.RecentMenu.AddToList(self.fileSavePath)
+        if own:
+            own['report']()
         return True
+
+    def _giveLevelOwnTilesets(self, fn):
+        """
+        Deluxe Save As under a level's name (fn = .../Course/1-4.sarc): the tilesets the level asks
+        for by another level's name (Pa1_1-1_1) are asked for by the new level's names instead
+        (Pa1_1-4_1, what the game calls them). No file is written: the editor keeps showing the
+        tilesets as they are now until they're exported (File > Export All Tilesets) with those names.
+        Returns None if there's nothing to do, else {'undo': puts the names back, 'report': tells the user}.
+        """
+        from .modexport import TILESET_NAMES_ROMFS, borrowed_tilesets, tilesetExportNames
+        from .tileset import RenameLevelTilesets
+
+        level = os.path.splitext(os.path.basename(fn))[0]
+        if (not globals.IsNSMBUDX or globals.Level is None or not re.fullmatch(r'\d+-\d+', level)
+                or tilesetExportNames() != TILESET_NAMES_ROMFS):
+            return None
+        renames = borrowed_tilesets(globals.Level.areas, level)
+        if globals.TilesetEdited:
+            # The open area's edited tilesets are saved under new names of their own anyway
+            renames = [entry for entry in renames if entry[0] is not globals.Area]
+        # Read from where the level was opened: what the editor shows now
+        sources = RenameLevelTilesets(fn, {new: name for _, _, name, new in renames})
+        done = [entry for entry in renames if entry[3] in sources]
+        if not done:
+            return None
+        for area, slot, _, new in done:
+            setattr(area, 'tileset%d' % slot, new)
+
+        def undo():
+            for area, slot, name, _ in done:
+                setattr(area, 'tileset%d' % slot, name)
+            key = os.path.normcase(os.path.abspath(fn))
+            for _, _, _, new in done:
+                globals.RenamedTilesets.get(key, {}).pop(new, None)
+
+        def report():
+            changes = sorted({'%s \u2192 %s' % (name, new) for _, _, name, new in done})
+            self.statusBar().showMessage(
+                '%s now looks for its tilesets as %s. Export them (File > Export All Tilesets) into your mod\'s '
+                'Unit folder so the game finds them.' % (level, ', '.join(changes)), 30000)
+
+        return {'undo': undo, 'report': report}
 
     def _writeLevel(self, data):
         """
@@ -4453,10 +4503,10 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         Copy every tileset the level uses (all areas), as saved, into one folder
         """
         import re
-        from .modexport import (NOT_NATIVE_WARNING, TILESET_NAMES_INTERNAL, level_tilesets, export_level,
-                                native_tileset_name, tilesetExportNames, warn_not_native)
-        from .tileset import (GENERATED_TILESET_NAME, HashTilesetNameFromArchive, RenameTilesetDX,
-                              WriteTilesetFileDX)
+        from .modexport import (IN_USE_HINT, NOT_NATIVE_WARNING, TILESET_NAMES_INTERNAL, level_tilesets,
+                                export_level, native_tileset_name, tilesetExportNames, warn_not_native, write_error)
+        from .tileset import (GENERATED_TILESET_NAME, ForgetRenamedTileset, HashTilesetNameFromArchive,
+                              RenameTilesetDX, TilesetSource, WriteTilesetFileDX)
         names = level_tilesets(globals.Level)
         if not names:
             QtWidgets.QMessageBox.information(self, 'Export All Tilesets', 'This level uses no tilesets.')
@@ -4511,21 +4561,28 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         setSetting('LastTilesetExportDir', folder)
 
         written, missing, failed = [], [], []
+        inUse = False
         for name in names:
             try:
                 if globals.IsNSMBUDX:
                     # The files in Unit are already standalone tilesets: copy them byte for byte
                     current = renames[name][0][2] if name in renames else name
-                    source = globals.gamedef.FindTilesetFile(current)
-                    if source is None:
+                    found = TilesetSource(current)
+                    if found is None:
                         missing.append(current)
                         continue
+                    source, inner = found
                     target = os.path.join(folder, name + '.szs')
-                    if current != name:
+                    if current != name or inner != name:
                         WriteTilesetFileDX(name, RenameTilesetDX(GetTilesetArchiveData(current), name), target)
-                    else:
+                        found = globals.gamedef.FindTilesetFile(name)
+                        if found and os.path.normcase(os.path.abspath(found)) == os.path.normcase(os.path.abspath(target)):
+                            ForgetRenamedTileset(name)  # exported where the level finds it
+                    elif not (os.path.isfile(target) and os.path.samefile(source, target)):
+                        # (exporting into the folder it comes from: the file is already there)
                         with open(source, 'rb') as f:
-                            yaz0.writeFile(target, f.read())
+                            data = f.read()
+                        yaz0.writeFile(target, data)  # after closing it: Windows can't replace an open file
                 else:
                     data = globals.szsData.get(name)
                     if data is None:
@@ -4535,53 +4592,46 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
                     yaz0.writeFile(target, data)
                 written.append(os.path.basename(target))
             except (OSError, ValueError, RuntimeError) as e:
-                failed.append('%s: %s' % (name, getattr(e, 'strerror', None) or e))
+                text, busy = write_error(e)
+                inUse = inUse or busy
+                failed.append('%s: %s' % (name, text))
 
         message = 'Exported %d tileset(s) to:\n%s' % (len(written), folder)
         if written:
             message += '\n\n' + '\n'.join(written)
+        # The level asks for the tilesets by the names they were exported with. What it shows doesn't
+        # change: until it finds the exported files (in the Unit folder next to it), it keeps reading
+        # the ones it read before.
+        switched = [(area, slot, current, name) for name, entries in renames.items() if name + '.szs' in written
+                    for (area, slot, current) in entries if current != name]
+        if switched:
+            from .tileset import RenameLevelTilesets
+            notFound = {}
+            for _, _, current, name in switched:
+                found = globals.gamedef.FindTilesetFile(name)
+                target = os.path.join(folder, name + '.szs')
+                if not found or os.path.normcase(os.path.abspath(found)) != os.path.normcase(os.path.abspath(target)):
+                    notFound[name] = current
+            RenameLevelTilesets(self.fileSavePath, notFound)
+            for area, slot, _, name in switched:
+                setattr(area, 'tileset%d' % slot, name)
+            SetDirty()
+            message += ('\n\nThe level now asks for its tilesets by these names (%s): save it to keep that.'
+                        % ', '.join(sorted({'%s \u2192 %s' % (current, name) for _, _, current, name in switched})))
+            if notFound:
+                message += ('\nThe game finds them only in the Unit folder next to the level; until they\'re there, '
+                            'the editor shows the tilesets it showed before.')
         if missing:
             message += '\n\nNot found: ' + ', '.join(missing)
         if failed:
             message += '\n\nCould not export:\n' + '\n'.join(failed)
+            if inUse:
+                message += '\n\n' + IN_USE_HINT
         if missing or failed:
             QtWidgets.QMessageBox.warning(self, 'Export All Tilesets', message)
         else:
             QtWidgets.QMessageBox.information(self, 'Export All Tilesets', message)
 
-        exported = [(area, slot, name) for name, entries in renames.items() if name + '.szs' in written
-                    for (area, slot, current) in entries]
-        self.UseExportedTilesets(exported, folder)
-
-    def UseExportedTilesets(self, tilesets, folder, parent=None):
-        """
-        Deluxe: the game loads the tilesets named in the level file, so tilesets exported
-        with new names need the level to use them. tilesets: [(area, slot, name)]
-        """
-        tilesets = [entry for entry in tilesets if getattr(entry[0], 'tileset%d' % entry[1]) != entry[2]]
-        if not tilesets:
-            return
-
-        inUnit = any(os.path.normcase(os.path.normpath(folder)) == os.path.normcase(unit)
-                     for unit in globals.gamedef.GetUnitPaths())
-        text = ('This level still uses its old tileset names, so the game won\'t load the exported files until it '
-                'uses the new ones.\n\nUse them in this level? Save the level afterwards.')
-        if not inUnit:
-            text += ('\n\nThe export folder isn\'t your game\'s Unit folder, so the editor will show the game\'s '
-                     'files with those names after reopening the level.')
-        reply = QtWidgets.QMessageBox.question(parent or self, 'Export Tilesets', text,
-                                               QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
-                                               QtWidgets.QMessageBox.Yes)
-        if reply != QtWidgets.QMessageBox.Yes:
-            return
-
-        for area, slot, name in tilesets:
-            setattr(area, 'tileset%d' % slot, name)
-        # Saving the level with this set would rename the tilesets to their hash names again
-        globals.TilesetEdited = False
-        SetDirty()
-        if inUnit:
-            self.ReloadTilesets()
 
     def HandleFullscreen(self, checked):
         """
