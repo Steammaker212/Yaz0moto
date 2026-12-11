@@ -5308,7 +5308,7 @@ class LevelModelsDialog(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout(self)
         info = QtWidgets.QLabel(
             'Model archives this level uses instead of the game\'s own <i>Model/&lt;name&gt;.Nin_NX_NVN.szs</i>, '
-            'for its actors only. This uses the nsmbudx-reverse code mod (<a href="https://github.com/Steammaker212/nsmbud-reverse">https://github.com/Steammaker212/nsmbud-reverse</a>): '
+            'for its actors only. This uses the nsmbud-reverse code mod (<a href="https://github.com/Steammaker212/nsmbud-reverse">https://github.com/Steammaker212/nsmbud-reverse</a>): '
             'the game reads <i>Model/level.pack</i> only with it installed. '
             'Models loaded at boot (items, players, coins) can\'t be replaced this way. '
             'Changes are written into the level when it\'s saved.')

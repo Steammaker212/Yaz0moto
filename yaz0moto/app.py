@@ -952,7 +952,7 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         self.CreateAction(
             'levelmodels', self.HandleLevelModels, GetIcon('sprites'),
             'Level Models...',
-            "Model archives this Deluxe level uses for its actors instead of the game's (Model/level.pack; needs the nsmbudx-reverse code mod)",
+            "Model archives this Deluxe level uses for its actors instead of the game's (Model/level.pack; needs the nsmbud-reverse code mod)",
             None,
         )
 
@@ -5189,7 +5189,7 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         # The previous level's live background no longer applies
         self.ResetLiveBackground()
         spritemodels.reset()
-        self.actions['levelmodels'].setEnabled(globals.IsNSMBUDX)  # nsmbudx-reverse (the code mod) is Deluxe's
+        self.actions['levelmodels'].setEnabled(globals.IsNSMBUDX)  # nsmbud-reverse (the code mod) is Deluxe's
 
         # The IDs tab shows the new area, if it's open
         if self.creationTabs.currentWidget() is getattr(self, 'idsTab', None):

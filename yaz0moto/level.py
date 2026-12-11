@@ -26,7 +26,7 @@ from .id_manager import SpriteIDManager, get_course_sprite_types, remap_course_s
 
 #################################
 
-# A Deluxe level's own actor models, read by the game with the nsmbudx-reverse code mod
+# A Deluxe level's own actor models, read by the game with the nsmbud-reverse code mod
 # (https://github.com/Steammaker212/nsmbud-reverse, modbase/level_models.h): a little-endian
 # SARC laid out like romfs/Pack/*.pack, holding Model/<name>.Nin_NX_NVN.szs archives used
 # instead of the game's for this level's actors. The game loads it in place, so it must
