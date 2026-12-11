@@ -185,6 +185,76 @@ if loaded:
     A = lvl2.areas[0]
     check('tileset slot 1 name survived the round trip', A.tileset1 == newname)
 
+# ---------- a level's own actor models (Model/level.pack, read by the code mod)
+from yaz0moto.level import LEVEL_MODEL_PACK, levelModelFromFile
+from yaz0moto import spritemodels
+
+def sarc_offsets(data):
+    """{path: absolute data offset} of a little-endian SARC's files"""
+    start = struct.unpack_from('<I', data, 0x0C)[0]
+    count = struct.unpack_from('<H', data, 0x1A)[0]
+    names = 0x20 + count * 0x10 + 8
+    out = {}
+    for i in range(count):
+        attr, begin = struct.unpack_from('<II', data, 0x24 + i * 0x10)
+        n = names + (attr & 0xFFFFFF) * 4
+        out[data[n:data.index(b'\0', n)].decode()] = start + begin
+    return out
+
+model_arc = SarcLib.SARC_Archive(endianness='<')
+model_arc.addFile(SarcLib.File('kuribo.bfres', b'FRES' + bytes(range(256)) * 8))
+model_raw = model_arc.save()[0]
+mname, mdata = levelModelFromFile(os.path.join(tmp, 'kuribo.sarc'), model_raw)
+check('an uncompressed model archive is stored Yaz0 compressed, named like the game\'s',
+      mname == 'Model/kuribo.Nin_NX_NVN.szs' and mdata[:4] == b'Yaz0' and yaz0.decompressFASTYZ(mdata) == model_raw)
+check('a compressed one is stored as it is',
+      levelModelFromFile('x/kuribo.Nin_NX_NVN.szs', mdata) == (mname, mdata))
+try:
+    levelModelFromFile('kuribo.szs', b'not an archive'); bad = False
+except ValueError:
+    bad = True
+check('a file that isn\'t an archive is refused', bad)
+
+lvl2.setLevelModels({mname: mdata})
+with_pack = lvl2.save()
+offs = sarc_offsets(with_pack)
+pack = lvl2.modelPack
+check('the level saves its Model/level.pack', LEVEL_MODEL_PACK in offs
+      and with_pack[offs[LEVEL_MODEL_PACK]:offs[LEVEL_MODEL_PACK] + len(pack)] == pack)
+check('...starting at a multiple of 0x2000 (the game loads it in place)', offs.get(LEVEL_MODEL_PACK, 1) % 0x2000 == 0)
+check('...a little-endian SARC holding Model/<name>.Nin_NX_NVN.szs',
+      pack[6:8] == b'\xff\xfe' and set(sarc_offsets(pack)) == {mname})
+
+lvl3 = Level_NSMBU(); globals.Level = lvl3
+check('a level with a model pack loads back', lvl3.load(with_pack, 1) and len(lvl3.areas) == 1)
+check('...with the pack intact', lvl3.modelPack == pack and lvl3.levelModels() == {mname: mdata})
+resaved = lvl3.save()
+offs3 = sarc_offsets(resaved)
+check('re-saving keeps the pack byte for byte, aligned',
+      resaved[offs3[LEVEL_MODEL_PACK]:offs3[LEVEL_MODEL_PACK] + len(pack)] == pack and offs3[LEVEL_MODEL_PACK] % 0x2000 == 0)
+check('...also when an area is added or deleted (saveNewArea)', LEVEL_MODEL_PACK in sarc_offsets(lvl3.saveNewArea(None, None, None, None)))
+
+found = spritemodels.findModel([], 'kuribo.Nin_NX_NVN.szs', True, lvl3.levelModels())
+check('game-model preview draws the level\'s own copy of an archive',
+      found is not None and found[0].startswith(spritemodels.LEVEL_COPY) and spritemodels.readModel(found) == mdata)
+check('...and other archives are looked for in the game as before',
+      spritemodels.findModel([], 'nokonoko.Nin_NX_NVN.szs', True, lvl3.levelModels()) is None)
+sm = spritemodels.get(); sm.reset()
+check('the open level\'s models are looked up first', sm._locate('kuribo') == found)
+
+from yaz0moto.dialogs import LevelModelsDialog
+src = os.path.join(tmp, 'pakkun.szs')
+with open(src, 'wb') as f: f.write(mdata)
+dlg = LevelModelsDialog(lvl3.levelModels())
+errors = dlg.addFiles([src, os.path.join(tmp, 'missing.szs')])
+check('Level Models: Add from File adds the archive, reporting files it couldn\'t',
+      set(dlg.files) == {mname, 'Model/pakkun.Nin_NX_NVN.szs'} and len(errors) == 1 and dlg.list.count() == 2)
+dlg.list.selectAll(); dlg.removeSelected()
+check('Level Models: Remove takes them out', dlg.files == {} and dlg.list.count() == 0)
+lvl3.setLevelModels({})
+check('a level with no models left saves without a pack', LEVEL_MODEL_PACK not in sarc_offsets(lvl3.save()))
+spritemodels.reset()
+
 
 # ---------- zone background tab: the "ushort format requires 0 <= number <= 0xffff" crash
 from yaz0moto.dialogs import BGTab, ChooseLevelNameDialog

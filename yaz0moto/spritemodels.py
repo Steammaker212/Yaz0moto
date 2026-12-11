@@ -323,11 +323,25 @@ def _packNamesIn(pack):
     return _packNames[pack]
 
 
-def findModel(folders, fileName, isDX):
+# The open level's own model archives (Deluxe levels' Model/level.pack) found so far:
+# location path (LEVEL_COPY + the archive's SHA-1) -> (bytes, a game path to light it as)
+LEVEL_COPY = 'level:'
+_levelCopies = {}
+
+
+def findModel(folders, fileName, isDX, levelFiles=None):
     """
     Where model archive fileName is: (file path, None) or (pack path, name in the pack),
-    in the first folder that has it either way; None if none has
+    in the first folder that has it either way; None if none has. The level's own copy
+    (levelFiles, the files of its Model/level.pack) comes first: (LEVEL_COPY + its SHA-1,
+    its name in the pack).
     """
+    member = 'Model/' + fileName
+    if levelFiles and member in levelFiles:
+        data = levelFiles[member]
+        path = LEVEL_COPY + hashlib.sha1(data).hexdigest()
+        _levelCopies[path] = (data, os.path.join(folders[0], fileName) if folders else '')
+        return path, member
     packs = _PACKS_DX if isDX else _PACKS_WIIU
     for folder in folders:
         path = os.path.join(folder, fileName)
@@ -346,6 +360,8 @@ def readModel(location):
     The bytes of a model archive found by findModel
     """
     path, member = location
+    if path.startswith(LEVEL_COPY):
+        return _levelCopies[path][0]
     with open(path, 'rb') as f:
         data = f.read()
     if member is None:
@@ -439,7 +455,10 @@ def actorLightmaps(location):
     The light maps (lm_01e, lm_02e, lm_01mo...) the game would light actors with, for a
     model found at location (findModel); {} if the game's environment files aren't there
     """
-    romfs = os.path.dirname(os.path.dirname(os.path.abspath(location[0])))
+    path = location[0]
+    if path.startswith(LEVEL_COPY):  # lit like the game's own copy
+        path = _levelCopies[path][1]
+    romfs = os.path.dirname(os.path.dirname(os.path.abspath(path)))
     if romfs not in _lightmaps:
         try:
             _lightmaps[romfs] = dvrender.loadEnvironmentLightmaps(romfs, LIGHT_ENVIRONMENT)
@@ -598,7 +617,9 @@ def _cachePath(location, animLocation, definition):
     """
     facts = [CACHE_VERSION, _codeStamp(), LIGHT_ENVIRONMENT, definition.source()]
     for found in (location, animLocation):
-        if found is not None:
+        if found is not None and found[0].startswith(LEVEL_COPY):  # named after its contents
+            facts += [found[0], found[1], _levelCopies[found[0]][1]]
+        elif found is not None:
             try:
                 stat = os.stat(found[0])
             except OSError:
@@ -784,7 +805,13 @@ class SpriteModels(QtCore.QObject):
         name = gamedef.ActorModelFileName(archive)
         if name not in self.locations:
             try:
-                self.locations[name] = findModel(gamedef.ActorModelFolders(), name, gamedef.isDX)
+                levelFiles = None
+                if gamedef.isDX and getattr(globals, 'Level', None) is not None:
+                    try:
+                        levelFiles = globals.Level.levelModels()
+                    except (AttributeError, ValueError):
+                        pass
+                self.locations[name] = findModel(gamedef.ActorModelFolders(), name, gamedef.isDX, levelFiles)
             except Exception as e:
                 print('Game models: could not look for %s: %s' % (name, e))
                 self.locations[name] = None

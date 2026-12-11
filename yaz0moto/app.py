@@ -950,6 +950,13 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         )
 
         self.CreateAction(
+            'levelmodels', self.HandleLevelModels, GetIcon('sprites'),
+            'Level Models...',
+            "Model archives this Deluxe level uses for its actors instead of the game's (Model/level.pack; needs the nsmbudx-reverse code mod)",
+            None,
+        )
+
+        self.CreateAction(
             'checklevel', self.HandleCheckLevel, GetIcon('diagnostics'),
             'Check Level...',
             'Look for common level design mistakes and compare the level with the original courses',
@@ -1098,6 +1105,7 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         lmenu.addAction(self.actions['viewspritemap'])
         lmenu.addAction(self.actions['edittilesets'])
         lmenu.addAction(self.actions['exportalltilesets'])
+        lmenu.addAction(self.actions['levelmodels'])
         lmenu.addSeparator()
         lmenu.addAction(self.actions['checklevel'])
 
@@ -4469,6 +4477,24 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         act.setChecked(movementpreview.is_running('all'))
         act.blockSignals(False)
 
+    def HandleLevelModels(self):
+        """
+        Add or remove the model archives the open Deluxe level brings for its actors
+        """
+        from .dialogs import LevelModelsDialog
+        try:
+            files = globals.Level.levelModels()
+        except ValueError as e:
+            QtWidgets.QMessageBox.warning(self, 'Level Models', '%s\n\nIt is kept as it is.' % e)
+            return
+        dlg = LevelModelsDialog(files, self)
+        if dlg.exec_() != QtWidgets.QDialog.Accepted or dlg.files == files:
+            return
+        globals.Level.setLevelModels(dlg.files)
+        SetDirty()
+        spritemodels.reset()  # look for the actors' models again
+        self.scene.update()
+
     def HandleCheckLevel(self):
         """
         Show the Check Level window (non-modal, so the level can be fixed while it is open)
@@ -5163,6 +5189,7 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         # The previous level's live background no longer applies
         self.ResetLiveBackground()
         spritemodels.reset()
+        self.actions['levelmodels'].setEnabled(globals.IsNSMBUDX)  # nsmbudx-reverse (the code mod) is Deluxe's
 
         # The IDs tab shows the new area, if it's open
         if self.creationTabs.currentWidget() is getattr(self, 'idsTab', None):

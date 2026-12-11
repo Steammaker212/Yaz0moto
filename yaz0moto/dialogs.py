@@ -5292,6 +5292,94 @@ class SpritemapDialog(QtWidgets.QDialog):
                 self.table.setItem(row, 2, QtWidgets.QTableWidgetItem(str_id))
 
 
+class LevelModelsDialog(QtWidgets.QDialog):
+    """
+    The model archives a Deluxe level brings for its own actors (its Model/level.pack):
+    add from files, remove. self.files is the pack's files ({path: bytes}) when accepted.
+    """
+
+    def __init__(self, files, parent=None):
+        super().__init__(parent)
+        self.files = dict(files)
+        self.setWindowTitle('Level Models')
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
+        self.resize(480, 400)
+
+        layout = QtWidgets.QVBoxLayout(self)
+        info = QtWidgets.QLabel(
+            'Model archives this level uses instead of the game\'s own <i>Model/&lt;name&gt;.Nin_NX_NVN.szs</i>, '
+            'for its actors only. This uses the nsmbudx-reverse code mod (<a href="https://github.com/Steammaker212/nsmbud-reverse">https://github.com/Steammaker212/nsmbud-reverse</a>): '
+            'the game reads <i>Model/level.pack</i> only with it installed. '
+            'Models loaded at boot (items, players, coins) can\'t be replaced this way. '
+            'Changes are written into the level when it\'s saved.')
+        info.setWordWrap(True)
+        info.setOpenExternalLinks(True)
+        layout.addWidget(info)
+
+        self.list = QtWidgets.QListWidget()
+        self.list.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
+        layout.addWidget(self.list)
+
+        row = QtWidgets.QHBoxLayout()
+        add = QtWidgets.QPushButton('Add from File...')
+        add.clicked.connect(self.add)
+        self.remove = QtWidgets.QPushButton('Remove')
+        self.remove.clicked.connect(self.removeSelected)
+        self.list.itemSelectionChanged.connect(
+            lambda: self.remove.setEnabled(bool(self.list.selectedItems())))
+        row.addWidget(add)
+        row.addWidget(self.remove)
+        row.addStretch(1)
+        layout.addLayout(row)
+
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.refresh()
+
+    def refresh(self):
+        self.list.clear()
+        for path in sorted(self.files):
+            item = QtWidgets.QListWidgetItem('%s  (%d KB)' % (path.split('/')[-1], (len(self.files[path]) + 1023) // 1024))
+            item.setData(Qt.UserRole, path)
+            self.list.addItem(item)
+        self.remove.setEnabled(False)
+
+    def addFiles(self, paths):
+        """
+        Adds model archive files (replacing ones of the same name); returns the errors
+        """
+        from .level import levelModelFromFile
+        errors = []
+        for path in paths:
+            try:
+                with open(path, 'rb') as f:
+                    name, data = levelModelFromFile(path, f.read())
+            except (OSError, ValueError) as e:
+                errors.append('%s: %s' % (os.path.basename(path), e))
+                continue
+            self.files[name] = data
+        self.refresh()
+        return errors
+
+    def add(self):
+        paths = QtWidgets.QFileDialog.getOpenFileNames(
+            self, 'Add Model Archives', str(setting('LastLevelModelDir', '')),
+            'Model archives (*.szs *.sarc);;All files (*)')[0]
+        if not paths:
+            return
+        setSetting('LastLevelModelDir', os.path.dirname(paths[0]))
+        errors = self.addFiles(paths)
+        if errors:
+            QtWidgets.QMessageBox.warning(self, 'Level Models', 'Not added:\n\n' + '\n'.join(errors))
+
+    def removeSelected(self):
+        for item in self.list.selectedItems():
+            self.files.pop(item.data(Qt.UserRole), None)
+        self.refresh()
+
+
 class CustomIconDialog(QtWidgets.QDialog):
     """
     Set/Modify Custom Icon: saves a Y0MI_ icon (see ICONS.md) for an actor in an enabled

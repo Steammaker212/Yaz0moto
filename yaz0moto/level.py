@@ -26,6 +26,59 @@ from .id_manager import SpriteIDManager, get_course_sprite_types, remap_course_s
 
 #################################
 
+# A Deluxe level's own actor models, read by the game with the nsmbudx-reverse code mod
+# (https://github.com/Steammaker212/nsmbud-reverse, modbase/level_models.h): a little-endian
+# SARC laid out like romfs/Pack/*.pack, holding Model/<name>.Nin_NX_NVN.szs archives used
+# instead of the game's for this level's actors. The game loads it in place, so it must
+# start at a multiple of 0x2000 in the level archive (SarcLib aligns SARC data so).
+LEVEL_MODEL_PACK = 'Model/level.pack'
+
+
+def readModelPack(data):
+    """
+    The files of a level's model pack: {path in the pack: bytes}
+    """
+    arc = SarcLib.SARC_Archive()
+    arc.load(data)
+    files = {}
+
+    def walk(folder, prefix):
+        for item in folder.contents:
+            if isinstance(item, SarcLib.File):
+                files[prefix + item.name] = bytes(item.data)
+            else:
+                walk(item, prefix + item.name + '/')
+
+    walk(arc, '')
+    return files
+
+
+def levelModelFromFile(fileName, data):
+    """
+    (path in a level's model pack, bytes to store) of a model archive file: named after
+    the file (kuribo.szs, kuribo.Nin_NX_NVN.szs and kuribo.sarc are all
+    Model/kuribo.Nin_NX_NVN.szs) and Yaz0 compressed like the game's. Raises ValueError
+    if the file isn't an archive.
+    """
+    from . import yaz0
+    name = os.path.basename(fileName).split('.')[0]
+    raw = yaz0.decompressFASTYZ(data) if data[:4] == b'Yaz0' else data
+    if not name or not raw or raw[:4] != b'SARC':
+        raise ValueError('not a model archive (a SARC, Yaz0 compressed or not)')
+    if data[:4] != b'Yaz0':
+        data = yaz0.fastyz.compress(data)
+    return 'Model/%s.Nin_NX_NVN.szs' % name, bytes(data)
+
+
+def buildModelPack(files):
+    """
+    A level's model pack holding files ({path in the pack: bytes})
+    """
+    arc = SarcLib.SARC_Archive(endianness='<')
+    for path, data in sorted(files.items()):
+        arc.addFile(SarcLib.File(path, data))
+    return arc.save()[0]
+
 
 class AbstractLevel:
     """
@@ -75,6 +128,8 @@ class Level_NSMBU(AbstractLevel):
         CreateTilesets()
         self.id_manager = SpriteIDManager()
         self.spritemap_load_error = None
+        self.modelPack = None     # Model/level.pack as loaded or last set (bytes), or None
+        self._modelFiles = None   # its files, once read (see levelModels)
 
         from . import area
         self.areas.append(area.Area_NSMBU())
@@ -125,6 +180,13 @@ class Level_NSMBU(AbstractLevel):
             courseFolder = arc['course']
         except:
             return False
+
+        # Kept as is (written back unchanged unless the level's models are changed)
+        try:
+            self.modelPack = bytes(arc[LEVEL_MODEL_PACK].data)
+        except KeyError:
+            self.modelPack = None
+        self._modelFiles = None
 
         # Load the level-local named actor map before constructing SpriteItems.
         # spritemap entry i is exactly map actor 0xF000+i; do not migrate or
@@ -224,6 +286,29 @@ class Level_NSMBU(AbstractLevel):
         
         return True
 
+    def levelModels(self):
+        """
+        The files of the level's own model pack ({path in the pack: bytes}, {} if it has
+        none). Raises ValueError if the pack can't be read.
+        """
+        if self._modelFiles is None:
+            try:
+                self._modelFiles = readModelPack(self.modelPack) if self.modelPack else {}
+            except Exception as e:
+                raise ValueError("%s can't be read: %s" % (LEVEL_MODEL_PACK, e))
+        return dict(self._modelFiles)
+
+    def setLevelModels(self, files):
+        """
+        Replaces the level's own model pack with one holding files (none: no pack)
+        """
+        self.modelPack = buildModelPack(files) if files else None
+        self._modelFiles = dict(files)
+
+    def _addModelPack(self, archive):
+        if self.modelPack:
+            archive.addFile(SarcLib.File(LEVEL_MODEL_PACK, self.modelPack))
+
     def _buildSpritemapSaveProjection(self, extra_courses=()):
         """Build the one compact named-actor mapping used by every save output."""
         if self.spritemap_load_error:
@@ -298,6 +383,7 @@ class Level_NSMBU(AbstractLevel):
         spritemap_data = self.id_manager.get_save_data_binary(spritemap_strings)
         if spritemap_data:
             newArchive.addFile(SarcLib.File('course/spritemap.bin', spritemap_data))
+        self._addModelPack(newArchive)
 
         # Outer SARC format (Miyamoto-style wrapping)
         if self._usesOuterSarc(innerfilename):
@@ -367,6 +453,7 @@ class Level_NSMBU(AbstractLevel):
         spritemap_data = self.id_manager.get_save_data_binary(spritemap_strings)
         if spritemap_data:
             newArchive.addFile(SarcLib.File('course/spritemap.bin', spritemap_data))
+        self._addModelPack(newArchive)
 
         # Outer SARC format (Miyamoto-style wrapping)
         if self._usesOuterSarc(innerfilename):
