@@ -222,7 +222,10 @@ off-screen), 257/258, 154, 212 (copied into the autoscroll manager), 431/430, 40
 48 (Bolt Direction / Rectangle Info, Bolt Movement Speed, Z-order), 231, 390, 298, 530, 182/186, 448, 353,
 153, 423, 441, 130 (copied into the Lakitu it spawns), 378, 494, 495, 260, 364, 461, 479.
 Shared findings: `BlockBase::getContents` (0x60563294) builds a block's contents as
-`((s2 >> 24) & 0x10) | (s2 & 0xF)`; several sprites test a challenge-only flag set from challenge data
+`((s2 >> 24) & 0x10) | (s2 & 0xF)`, looked up in the 21-entry table at 0x60B04164 (17 -> code 23, Super Crown if
+`PlayerMgr::isInGameKinopico`, else a coin; 18 -> 24, as 14; 19 -> 25, Super Acorn; 20 -> 16, Yoshi Egg). The
+Wooden Box (338) reads the same bits (0x60708EE0) but has its own table at 0x60B09BB0. Nintendo's Deluxe levels use
+17 (37 blocks), 18 (16) and 19 (3); no Wii U NSMBU level goes above 16. Several sprites test a challenge-only flag set from challenge data
 (`sub_60452470`, flag 0x10 at +134).
 
 ### Batch 11 (following stored fields)

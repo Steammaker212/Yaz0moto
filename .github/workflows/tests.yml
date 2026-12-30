@@ -98,6 +98,11 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python tests/idstab_test.py
 
+      - name: Block contents, excluded resources, select same kind
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python tests/blockcontents_test.py
+
       - name: Discord presence
         run: python tests/discord_test.py
 

@@ -584,6 +584,13 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         )
 
         self.CreateAction(
+            'selectsame', self.SelectSame, GetIcon('select'),
+            'Select Same Kind',
+            'Select everything in this area of the same kind as the selection: the same actors, tileset objects, entrance types or paths',
+            QtGui.QKeySequence('Ctrl+Shift+A'),
+        )
+
+        self.CreateAction(
             'deselect', self.Deselect, GetIcon('deselect'),
             'Deselect',
             'Deselect all currently selected items',
@@ -957,6 +964,13 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         )
 
         self.CreateAction(
+            'excluderesources', self.HandleExcludeResources, GetIcon('folderpath'),
+            'Exclude Embedded Resources...',
+            'Choose which actor files are left out of this Wii U level, so the game uses the ones in its actor folder',
+            None,
+        )
+
+        self.CreateAction(
             'checklevel', self.HandleCheckLevel, GetIcon('diagnostics'),
             'Check Level...',
             'Look for common level design mistakes and compare the level with the original courses',
@@ -1036,6 +1050,7 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         emenu.addAction(self.actions['redo'])
         emenu.addSeparator()
         emenu.addAction(self.actions['selectall'])
+        emenu.addAction(self.actions['selectsame'])
         emenu.addAction(self.actions['deselect'])
         emenu.addSeparator()
         emenu.addAction(self.actions['cut'])
@@ -1106,6 +1121,7 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         lmenu.addAction(self.actions['edittilesets'])
         lmenu.addAction(self.actions['exportalltilesets'])
         lmenu.addAction(self.actions['levelmodels'])
+        lmenu.addAction(self.actions['excluderesources'])
         lmenu.addSeparator()
         lmenu.addAction(self.actions['checklevel'])
 
@@ -2204,6 +2220,41 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
             for comment in globals.Area.comments:
                 comment.setSelected(True)
 
+        self.SelectionUpdateFlag = False
+        self.ChangeSelectionHandler()
+
+    @staticmethod
+    def itemKind(item):
+        """
+        What Select Same Kind compares: equal for items of the same kind
+        """
+        if isinstance(item, SpriteItem):
+            return 'actor', item.type
+        if isinstance(item, ObjectItem):
+            return 'object', item.tileset, item.type
+        if isinstance(item, EntranceItem):
+            return 'entrance', item.enttype
+        if isinstance(item, NabbitPathItem):
+            return ('nabbit path',)
+        if isinstance(item, PathItem):
+            return 'path', item.pathid
+        if isinstance(item, LocationItem):
+            return ('location',)
+        if isinstance(item, CommentItem):
+            return ('comment',)
+        return None
+
+    def SelectSame(self):
+        """
+        Selects everything visible in the area of the same kind as the selected items
+        """
+        kinds = {self.itemKind(item) for item in self.scene.selectedItems()} - {None}
+        if not kinds:
+            return
+        self.SelectionUpdateFlag = True
+        for item in self.scene.items():
+            if item.isVisible() and self.itemKind(item) in kinds:
+                item.setSelected(True)
         self.SelectionUpdateFlag = False
         self.ChangeSelectionHandler()
 
@@ -4495,6 +4546,18 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         spritemodels.reset()  # look for the actors' models again
         self.scene.update()
 
+    def HandleExcludeResources(self):
+        """
+        Choose the actor files left out of the open Wii U level
+        """
+        from .dialogs import ExcludeResourcesDialog
+        level = globals.Level
+        dlg = ExcludeResourcesDialog(level.actorResources(), level.excludedResources, self)
+        if dlg.exec_() != QtWidgets.QDialog.Accepted or dlg.excluded() == sorted(level.excludedResources):
+            return
+        level.excludedResources = dlg.excluded()
+        SetDirty()
+
     def HandleCheckLevel(self):
         """
         Show the Check Level window (non-modal, so the level can be fixed while it is open)
@@ -5190,6 +5253,7 @@ class MiyamotoWindow(QtWidgets.QMainWindow):
         self.ResetLiveBackground()
         spritemodels.reset()
         self.actions['levelmodels'].setEnabled(globals.IsNSMBUDX)  # nsmbud-reverse (the code mod) is Deluxe's
+        self.actions['excluderesources'].setEnabled(not globals.IsNSMBUDX)  # Deluxe levels embed nothing
 
         # The IDs tab shows the new area, if it's open
         if self.creationTabs.currentWidget() is getattr(self, 'idsTab', None):

@@ -32,6 +32,7 @@ from .id_manager import SpriteIDManager, get_course_sprite_types, remap_course_s
 # instead of the game's for this level's actors. The game loads it in place, so it must
 # start at a multiple of 0x2000 in the level archive (SarcLib aligns SARC data so).
 LEVEL_MODEL_PACK = 'Model/level.pack'
+EXCLUDES = 'course/excludes.txt'  # names of the actor files left out of a Wii U level, one per line
 
 
 def readModelPack(data):
@@ -130,6 +131,7 @@ class Level_NSMBU(AbstractLevel):
         self.spritemap_load_error = None
         self.modelPack = None     # Model/level.pack as loaded or last set (bytes), or None
         self._modelFiles = None   # its files, once read (see levelModels)
+        self.excludedResources = []  # Wii U: actor files to leave out of the level (EXCLUDES)
 
         from . import area
         self.areas.append(area.Area_NSMBU())
@@ -159,6 +161,8 @@ class Level_NSMBU(AbstractLevel):
         self.id_manager.reset()
         self.spritemap_load_error = None
 
+        self.excludedResources = []
+
         # Create area objects
         self.areas = []
         from . import area
@@ -187,6 +191,11 @@ class Level_NSMBU(AbstractLevel):
         except KeyError:
             self.modelPack = None
         self._modelFiles = None
+
+        try:
+            self.excludedResources = bytes(arc[EXCLUDES].data).decode('utf-8', 'replace').splitlines()
+        except KeyError:
+            self.excludedResources = []
 
         # Load the level-local named actor map before constructing SpriteItems.
         # spritemap entry i is exactly map actor 0xF000+i; do not migrate or
@@ -305,6 +314,21 @@ class Level_NSMBU(AbstractLevel):
         self.modelPack = buildModelPack(files) if files else None
         self._modelFiles = dict(files)
 
+    def _addExcludes(self, archive):
+        if self.excludedResources and not globals.IsNSMBUDX:
+            archive.addFile(SarcLib.File(EXCLUDES, '\n'.join(self.excludedResources).encode('utf-8')))
+
+    def actorResources(self):
+        """
+        The names of the actor files this level's actors use (Wii U levels embed them)
+        """
+        used = {sprite.type for area in self.areas for sprite in area.sprites}
+        files = {}
+        for path in globals.gamedef.recursiveFiles('spriteresources'):
+            for sprite in etree.parse(path).getroot().iter('sprite'):
+                files[int(sprite.get('id'))] = [f.get('name') for f in sprite]
+        return sorted({name for type in used for name in files.get(type, ())})
+
     def _addModelPack(self, archive):
         if self.modelPack:
             archive.addFile(SarcLib.File(LEVEL_MODEL_PACK, self.modelPack))
@@ -384,6 +408,7 @@ class Level_NSMBU(AbstractLevel):
         if spritemap_data:
             newArchive.addFile(SarcLib.File('course/spritemap.bin', spritemap_data))
         self._addModelPack(newArchive)
+        self._addExcludes(newArchive)
 
         # Outer SARC format (Miyamoto-style wrapping)
         if self._usesOuterSarc(innerfilename):
@@ -454,6 +479,7 @@ class Level_NSMBU(AbstractLevel):
         if spritemap_data:
             newArchive.addFile(SarcLib.File('course/spritemap.bin', spritemap_data))
         self._addModelPack(newArchive)
+        self._addExcludes(newArchive)
 
         # Outer SARC format (Miyamoto-style wrapping)
         if self._usesOuterSarc(innerfilename):
@@ -466,7 +492,7 @@ class Level_NSMBU(AbstractLevel):
             globals.szsData['levelname'] = innerfilename.encode('utf-8')
 
             for szsThingName in globals.szsData:
-                if szsThingName in (innerfilename, 'levelname'):
+                if szsThingName in (innerfilename, 'levelname') or szsThingName in self.excludedResources:
                     continue
                 outerArchive.addFile(SarcLib.File(szsThingName, globals.szsData[szsThingName]))
 
@@ -475,6 +501,8 @@ class Level_NSMBU(AbstractLevel):
         # Default flat format (Deluxe levels carry no embedded resources)
         if not globals.IsNSMBUDX:
             for szsThingName in globals.szsData:
+                if szsThingName in self.excludedResources:
+                    continue
                 newArchive.addFile(SarcLib.File(szsThingName, globals.szsData[szsThingName]))
 
         return newArchive.save()[0]
@@ -491,31 +519,9 @@ class Level_NSMBU(AbstractLevel):
         if os.path.isdir(globals.actor_data_path):
             szsNewData = {}
 
-            paths = globals.gamedef.recursiveFiles('spriteresources')
-
-            sprites_xml = {}
-            for path in paths:
-                # Read the sprites resources xml
-                tree = etree.parse(path)
-                root = tree.getroot()
-
-                # Get all sprites' filenames and add them to a list
-                for sprite in root.iter('sprite'):
-                    id = int(sprite.get('id'))
-
-                    name = []
-                    for id2 in sprite:
-                        name.append(id2.get('name'))
-
-                    sprites_xml[id] = list(name)
-
-            # Look up every sprite and tileset used in each area
-            sprites_SARC = []
+            # Look up every tileset used in each area
             tilesets_names = []
             for area_SARC in globals.Level.areas:
-                for sprite in area_SARC.sprites:
-                    sprites_SARC.append(sprite.type)
-
                 if area_SARC.tileset0 not in ('', None):
                     tilesets_names.append(area_SARC.tileset0)
 
@@ -528,23 +534,19 @@ class Level_NSMBU(AbstractLevel):
                 if area_SARC.tileset3 not in ('', None):
                     tilesets_names.append(area_SARC.tileset3)
 
-            sprites_SARC = list(set(sprites_SARC))
             tilesets_names = list(set(tilesets_names))
-
-            # Sort the filenames for each "used" sprite
-            sprites_names = []
-            for sprite in sprites_SARC:
-                if sprite in sprites_xml:
-                    for sprite_name in sprites_xml[sprite]:
-                        sprites_names.append(sprite_name)
-
-            sprites_names = list(set(sprites_names))
 
             # Resolve patch data folders for sprite resource lookup
             data_folders = globals.gamedef.recursiveFiles('data', False, True) if globals.gamedef else []
 
             # Look up each needed file and add it to our archive
-            for sprite_name in sprites_names:
+            for sprite_name in self.actorResources():
+                if sprite_name in self.excludedResources:
+                    # Not written, but a copy the level came with is kept while it's open
+                    if sprite_name in globals.szsData:
+                        szsNewData[sprite_name] = globals.szsData[sprite_name]
+                    continue
+
                 # Get it from inside the original archive
                 if not globals.OverwriteSprite and sprite_name in globals.szsData:
                     archive.addFile(SarcLib.File(sprite_name, globals.szsData[sprite_name]))
@@ -597,6 +599,6 @@ class Level_NSMBU(AbstractLevel):
 
         else:
             for szsThingName in globals.szsData:
-                if szsThingName in skip:
+                if szsThingName in skip or szsThingName in self.excludedResources:
                     continue
                 archive.addFile(SarcLib.File(szsThingName, globals.szsData[szsThingName]))

@@ -860,6 +860,7 @@ def LoadActionsLists():
         ('Undo', True, 'undo'),
         ('Redo', True, 'redo'),
         ('Select All', False, 'selectall'),
+        ('Select Same Kind', False, 'selectsame'),
         ('Deselect', False, 'deselect'),
         ('Cut', True, 'cut'),
         ('Copy', True, 'copy'),

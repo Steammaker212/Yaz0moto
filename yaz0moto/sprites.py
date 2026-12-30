@@ -1507,6 +1507,46 @@ class SpriteImage_FishBone(SLib.SpriteImage_StaticMultiple):  # 57
         super().dataChanged()
 
 
+CROWN = 17  # blockContents: Deluxe's Super Crown
+
+
+def blockContents(data):
+    """
+    What a block holds, as the game reads it: 5 bits, the lowest of nybble 13 and nybble 20
+    (Deluxe: BlockBase::getContents, 0x60563294). Deluxe adds 17-20 (its table is at
+    0x60B04164); all but the Super Crown are drawn like the contents they match. Values past
+    the table are drawn as an empty block.
+    """
+    contents = (data[6] & 0x10) | (data[9] & 0xF)
+    if contents <= 16:
+        return contents
+    if globals.IsNSMBUDX:
+        return {17: CROWN, 18: 14, 19: 16, 20: 9}.get(contents, 0)
+    return 2 if contents == 17 else 0
+
+
+def crownPicture(block, face=True):
+    """
+    A block's picture (60x60) with a crown on it, instead of what's on its face if it has one
+    """
+    pix = QtGui.QPixmap(60, 60)
+    pix.fill(Qt.transparent)
+    painter = QtGui.QPainter(pix)
+    painter.setRenderHint(QtGui.QPainter.Antialiasing)
+    painter.drawPixmap(0, 0, 60, 60, block)
+    if face:
+        painter.fillRect(9, 9, 42, 42, block.toImage().pixelColor(block.width() // 5, block.height() // 2))
+    crown = QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in (
+        (14, 44), (11, 21), (21, 30), (30, 14), (39, 30), (49, 21), (46, 44))])
+    painter.setPen(QtGui.QPen(QtGui.QColor(110, 60, 0), 2.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.setBrush(QtGui.QColor(255, 205, 40))
+    painter.drawPolygon(crown)
+    painter.setBrush(QtGui.QColor(235, 70, 120))
+    painter.drawEllipse(QtCore.QPointF(30, 35), 4.5, 4.5)
+    painter.end()
+    return pix
+
+
 class SpriteImage_QBlock(SLib.SpriteImage_StaticMultiple):  # 59
     def __init__(self, parent):
         super().__init__(
@@ -1517,17 +1557,14 @@ class SpriteImage_QBlock(SLib.SpriteImage_StaticMultiple):  # 59
     def dataChanged(self):
         super().dataChanged()
 
-        self.contents = self.parent.spritedata[9] & 0xF
-        self.acorn = (self.parent.spritedata[6] >> 4) & 1
+        self.contents = blockContents(self.parent.spritedata)
 
-        items = {0: 0x800 + len(globals.Overrides) - 1, 1: 49, 2: 32, 3: 32, 4: 37, 5: 38, 6: 36, 7: 33, 8: 34, 9: 41, 12: 35, 13: 42, 15: 39}
+        items = {0: 0x800 + len(globals.Overrides) - 1, 1: 49, 2: 32, 3: 32, 4: 37, 5: 38, 6: 36, 7: 33, 8: 34, 9: 41, 12: 35, 13: 42, 15: 39, 16: 40}
 
         self.dopaint = True
         self.image = None
 
-        if self.acorn:
-            self.tilenum = 40
-        elif self.contents in items:
+        if self.contents in items:
             self.tilenum = items[self.contents]
         else:
             self.dopaint = False
@@ -1537,6 +1574,8 @@ class SpriteImage_QBlock(SLib.SpriteImage_StaticMultiple):  # 59
                 self.image = ImageCache['QKinokoUP']
             elif self.contents == 14:
                 self.image = ImageCache['QKinoko']
+            elif self.contents == CROWN:
+                self.image = crownPicture(SLib.Tiles[0x800 + len(globals.Overrides) - 1].main)
             else:
                 self.dopaint = True
                 self.tilenum = 49
@@ -1565,17 +1604,14 @@ class SpriteImage_BrickBlock(SLib.SpriteImage_StaticMultiple):  # 60
     def dataChanged(self):
         super().dataChanged()
 
-        self.contents = self.parent.spritedata[9] & 0xF
-        self.acorn = (self.parent.spritedata[6] >> 4) & 1
+        self.contents = blockContents(self.parent.spritedata)
 
-        items = {0: 48, 1: 26, 2: 16, 3: 16, 4: 21, 5: 22, 6: 20, 7: 17, 9: 25, 10: 27, 11: 18, 12: 19, 15: 23}
+        items = {0: 48, 1: 26, 2: 16, 3: 16, 4: 21, 5: 22, 6: 20, 7: 17, 9: 25, 10: 27, 11: 18, 12: 19, 15: 23, 16: 24}
 
         self.dopaint = True
         self.image = None
 
-        if self.acorn:
-            self.tilenum = 24
-        elif self.contents in items:
+        if self.contents in items:
             self.tilenum = items[self.contents]
         else:
             self.dopaint = False
@@ -1585,6 +1621,8 @@ class SpriteImage_BrickBlock(SLib.SpriteImage_StaticMultiple):  # 60
                 self.image = ImageCache['BSpring']
             elif self.contents == 14:
                 self.image = ImageCache['BKinoko']
+            elif self.contents == CROWN:
+                self.image = crownPicture(SLib.Tiles[48].main, False)
             else:
                 self.dopaint = True
                 self.tilenum = 49
@@ -1613,17 +1651,14 @@ class SpriteImage_InvisiBlock(SLib.SpriteImage_StaticMultiple):  # 61
     def dataChanged(self):
         super().dataChanged()
 
-        self.contents = self.parent.spritedata[9] & 0xF
-        self.acorn = (self.parent.spritedata[6] >> 4) & 1
+        self.contents = blockContents(self.parent.spritedata)
 
-        items = {1: 3, 2: 4, 3: 4, 4: 9, 5: 10, 6: 8, 7: 5, 11: 6, 12: 7, 15: 13}
+        items = {1: 3, 2: 4, 3: 4, 4: 9, 5: 10, 6: 8, 7: 5, 11: 6, 12: 7, 15: 13, 16: 29}
 
         self.dopaint = True
         self.image = None
 
-        if self.acorn:
-            self.tilenum = 29
-        elif self.contents in items:
+        if self.contents in items:
             self.tilenum = items[self.contents]
         else:
             self.dopaint = False
@@ -1637,6 +1672,8 @@ class SpriteImage_InvisiBlock(SLib.SpriteImage_StaticMultiple):  # 61
                 self.image = ImageCache['InvisiSpring']
             elif self.contents == 14:
                 self.image = ImageCache['InvisiKinoko']
+            elif self.contents == CROWN:
+                self.image = crownPicture(ImageCache['InvisiBlock'])
             else:
                 self.image = ImageCache['InvisiBlock']
 
@@ -1648,6 +1685,17 @@ class SpriteImage_InvisiBlock(SLib.SpriteImage_StaticMultiple):  # 61
         SLib.loadIfNotInImageCache('InvisiSpring', 'block_i_spring.png')
         SLib.loadIfNotInImageCache('InvisiKinoko', 'block_i_kinoko_coin.png')
         SLib.loadIfNotInImageCache('InvisiBlock', 'block_invisible.png')
+
+    @staticmethod
+    def itemPicture(picture):
+        """
+        The item in one of these blocks' pictures (a tile number or an ImageCache name),
+        without the block's outline, or None
+        """
+        if picture is None:
+            return None
+        pix = ImageCache[picture] if isinstance(picture, str) else SLib.Tiles[picture].main
+        return pix.copy(4, 4, 52, 52)
 
     def paint(self, painter):
         super().paint(painter)
@@ -3782,17 +3830,14 @@ class SpriteImage_FlyingQBlock(SLib.SpriteImage):  # 154
     def dataChanged(self):
         super().dataChanged()
 
-        self.contents = self.parent.spritedata[9] & 0xF
-        self.acorn = (self.parent.spritedata[6] >> 4) & 1
+        self.contents = blockContents(self.parent.spritedata)
 
-        items = {0: 0x800 + len(globals.Overrides) - 1, 1: 49, 2: 32, 3: 32, 4: 37, 5: 38, 6: 36, 7: 33, 8: 34, 9: 41, 12: 35, 13: 42, 15: 39}
+        items = {0: 0x800 + len(globals.Overrides) - 1, 1: 49, 2: 32, 3: 32, 4: 37, 5: 38, 6: 36, 7: 33, 8: 34, 9: 41, 12: 35, 13: 42, 15: 39, 16: 40}
 
         self.dopaint = True
         self.image = None
 
-        if self.acorn:
-            self.tilenum = 40
-        elif self.contents in items:
+        if self.contents in items:
             self.tilenum = items[self.contents]
         else:
             self.dopaint = False
@@ -3802,6 +3847,8 @@ class SpriteImage_FlyingQBlock(SLib.SpriteImage):  # 154
                 self.imagecache = ImageCache['QKinokoUP']
             elif self.contents == 14:
                 self.imagecache = ImageCache['QKinoko']
+            elif self.contents == CROWN:
+                self.imagecache = crownPicture(SLib.Tiles[0x800 + len(globals.Overrides) - 1].main)
             else:
                 self.dopaint = True
                 self.tilenum = 49
@@ -4861,7 +4908,7 @@ class SpriteImage_PivotQBlock(SLib.SpriteImage_PivotRotationControlled):  # 190,
             3.75,
         )
 
-        self.items = {0: 0x800 + len(globals.Overrides) - 1, 1: 49, 2: 32, 3: 32, 4: 37, 5: 38, 6: 36, 7: 33, 8: 34, 9: 41, 12: 35, 13: 42, 15: 39}
+        self.items = {0: 0x800 + len(globals.Overrides) - 1, 1: 49, 2: 32, 3: 32, 4: 37, 5: 38, 6: 36, 7: 33, 8: 34, 9: 41, 12: 35, 13: 42, 15: 39, 16: 40}
 
     @staticmethod
     def loadImages():
@@ -4870,13 +4917,9 @@ class SpriteImage_PivotQBlock(SLib.SpriteImage_PivotRotationControlled):  # 190,
         SLib.loadIfNotInImageCache('QKinoko', 'block_q_kinoko_coin.png')
 
     def dataChanged(self):
-        item = self.parent.spritedata[9] & 0xF
-        acorn = (self.parent.spritedata[6] >> 4) & 1
+        item = blockContents(self.parent.spritedata)
 
-        if acorn:
-            self.image = SLib.Tiles[40].main
-
-        elif item in self.items:
+        if item in self.items:
             self.image = SLib.Tiles[self.items[item]].main
 
         elif item == 10:
@@ -4887,6 +4930,9 @@ class SpriteImage_PivotQBlock(SLib.SpriteImage_PivotRotationControlled):  # 190,
 
         elif item == 14:
             self.image = ImageCache['QKinoko']
+
+        elif item == CROWN:
+            self.image = crownPicture(SLib.Tiles[0x800 + len(globals.Overrides) - 1].main)
 
         else:
             self.image = SLib.Tiles[49].main
@@ -4901,7 +4947,7 @@ class SpriteImage_PivotBrickBlock(SLib.SpriteImage_PivotRotationControlled):  # 
             3.75,
         )
 
-        self.items = {0: 48, 1: 26, 2: 16, 3: 16, 4: 21, 5: 22, 6: 20, 7: 17, 9: 25, 10: 27, 11: 18, 12: 19, 15: 23}
+        self.items = {0: 48, 1: 26, 2: 16, 3: 16, 4: 21, 5: 22, 6: 20, 7: 17, 9: 25, 10: 27, 11: 18, 12: 19, 15: 23, 16: 24}
 
     @staticmethod
     def loadImages():
@@ -4910,13 +4956,9 @@ class SpriteImage_PivotBrickBlock(SLib.SpriteImage_PivotRotationControlled):  # 
         SLib.loadIfNotInImageCache('BKinoko', 'block_kinoko_coin.png')
 
     def dataChanged(self):
-        item = self.parent.spritedata[9] & 0xF
-        acorn = (self.parent.spritedata[6] >> 4) & 1
+        item = blockContents(self.parent.spritedata)
 
-        if acorn:
-            self.image = SLib.Tiles[24].main
-
-        elif item in self.items:
+        if item in self.items:
             self.image = SLib.Tiles[self.items[item]].main
 
         elif item == 8:
@@ -4927,6 +4969,9 @@ class SpriteImage_PivotBrickBlock(SLib.SpriteImage_PivotRotationControlled):  # 
 
         elif item == 14:
             self.image = ImageCache['BKinoko']
+
+        elif item == CROWN:
+            self.image = crownPicture(SLib.Tiles[48].main, False)
 
         else:
             self.image = SLib.Tiles[49].main
@@ -7200,6 +7245,23 @@ class SpriteImage_NoteBlock(SLib.SpriteImage_Static):  # 295
     @staticmethod
     def loadImages():
         SLib.loadIfNotInImageCache('NoteBlock', 'noteblock.png')
+        SpriteImage_InvisiBlock.loadImages()
+
+    def dataChanged(self):
+        super().dataChanged()
+        items = {1: 3, 2: 4, 3: 4, 4: 9, 5: 10, 6: 8, 7: 5, 8: 'InvisiCstar', 9: 'InvisiYoshi', 10: 'Invisi10', 11: 6,
+                 12: 7, 13: 'InvisiSpring', 14: 'InvisiKinoko', 15: 13, 16: 29}
+        contents = blockContents(self.parent.spritedata)
+        if contents == CROWN:
+            self.item = crownPicture(ImageCache['InvisiBlock']).copy(4, 4, 52, 52)
+        else:
+            self.item = SpriteImage_InvisiBlock.itemPicture(items.get(contents))
+
+    def paint(self, painter):
+        super().paint(painter)
+        if self.item is not None:
+            painter.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
+            painter.drawPixmap(12, 12, 36, 36, self.item)
 
 
 class SpriteImage_Clampy(SLib.SpriteImage_StaticMultiple):  # 298
@@ -7853,6 +7915,9 @@ class SpriteImage_WoodenBox(SLib.SpriteImage_StaticMultiple):  # 338
         SLib.loadIfNotInImageCache('Inv4x2', 'inv_box_4x2.png')
         SLib.loadIfNotInImageCache('Inv2x4', 'inv_box_2x4.png')
         SLib.loadIfNotInImageCache('Inv4x4', 'inv_box_4x4.png')
+        SLib.loadIfNotInImageCache('InvisiMushroom', 'block_i_kinoko.png')
+        SLib.loadIfNotInImageCache('Invisi5', 'block_i_5.png')
+        SpriteImage_InvisiBlock.loadImages()
 
     def dataChanged(self):
 
@@ -7878,7 +7943,18 @@ class SpriteImage_WoodenBox(SLib.SpriteImage_StaticMultiple):  # 338
         else:
             self.image = ImageCache['Reg2x2']  # let's not make some nonsense out of this
 
+        # The box has a table of its own, not the blocks' (Deluxe: 0x60B09BB0)
+        data = self.parent.spritedata
+        items = {1: 3, 2: 'InvisiMushroom', 3: 4, 4: 9, 5: 10, 6: 8, 7: 5, 9: 'InvisiYoshi', 10: 'Invisi5', 11: 6,
+                 14: 3, 15: 13, 16: 29}
+        self.item = SpriteImage_InvisiBlock.itemPicture(items.get((data[6] & 0x10) | (data[9] & 0xF)))
+
         super().dataChanged()
+
+    def paint(self, painter):
+        super().paint(painter)
+        if self.item is not None:
+            painter.drawPixmap((self.image.width() - 52) // 2, (self.image.height() - 52) // 2, self.item)
 
 
 class SpriteImage_AirshipNutPlatform(SLib.SpriteImage_Static):  # 341
@@ -9018,17 +9094,14 @@ class SpriteImage_BigBrickBlock(SLib.SpriteImage):  # 422
     def dataChanged(self):
         super().dataChanged()
 
-        self.contents = self.parent.spritedata[9] & 0xF
-        self.acorn = (self.parent.spritedata[6] >> 4) & 1
+        self.contents = blockContents(self.parent.spritedata)
 
-        items = {0: 48, 1: 26, 2: 16, 3: 16, 4: 21, 5: 22, 6: 20, 7: 17, 9: 25, 10: 27, 11: 18, 12: 19, 15: 23}
+        items = {0: 48, 1: 26, 2: 16, 3: 16, 4: 21, 5: 22, 6: 20, 7: 17, 9: 25, 10: 27, 11: 18, 12: 19, 15: 23, 16: 24}
 
         self.dopaint = True
         self.image = None
 
-        if self.acorn:
-            self.tilenum = 24
-        elif self.contents in items:
+        if self.contents in items:
             self.tilenum = items[self.contents]
         else:
             self.dopaint = False
@@ -9038,6 +9111,8 @@ class SpriteImage_BigBrickBlock(SLib.SpriteImage):  # 422
                 self.imagecache = ImageCache['BSpring']
             elif self.contents == 14:
                 self.imagecache = ImageCache['BKinoko']
+            elif self.contents == CROWN:
+                self.imagecache = crownPicture(SLib.Tiles[48].main, False)
             else:
                 self.dopaint = True
                 self.tilenum = 49
@@ -9665,17 +9740,14 @@ class SpriteImage_BigQBlock(SLib.SpriteImage):  # 475
     def dataChanged(self):
         super().dataChanged()
 
-        self.contents = self.parent.spritedata[9] & 0xF
-        self.acorn = (self.parent.spritedata[6] >> 4) & 1
+        self.contents = blockContents(self.parent.spritedata)
 
-        items = {0: 0x800 + len(globals.Overrides) - 1, 1: 49, 2: 32, 3: 32, 4: 37, 5: 38, 6: 36, 7: 33, 8: 34, 9: 41, 12: 35, 13: 42, 15: 39}
+        items = {0: 0x800 + len(globals.Overrides) - 1, 1: 49, 2: 32, 3: 32, 4: 37, 5: 38, 6: 36, 7: 33, 8: 34, 9: 41, 12: 35, 13: 42, 15: 39, 16: 40}
 
         self.dopaint = True
         self.image = None
 
-        if self.acorn:
-            self.tilenum = 40
-        elif self.contents in items:
+        if self.contents in items:
             self.tilenum = items[self.contents]
         else:
             self.dopaint = False
@@ -9685,6 +9757,8 @@ class SpriteImage_BigQBlock(SLib.SpriteImage):  # 475
                 self.imagecache = ImageCache['QKinokoUP']
             elif self.contents == 14:
                 self.imagecache = ImageCache['QKinoko']
+            elif self.contents == CROWN:
+                self.imagecache = crownPicture(SLib.Tiles[0x800 + len(globals.Overrides) - 1].main)
             else:
                 self.dopaint = True
                 self.tilenum = 49
@@ -12695,8 +12769,7 @@ class SpriteImage_PivotaBlock(SLib.SpriteImage_PivotRotationControlled):  # 522
         qblUD = self.parent.spritedata[2] & 0x1
         qblGR = self.parent.spritedata[2] & 0x2
         qblTL = self.parent.spritedata[2] & 0x4
-        qblCts = self.parent.spritedata[9] & 0xF
-        qblAcn = self.parent.spritedata[6] >> 4 & 0x1
+        qblCts = blockContents(self.parent.spritedata)
 
         pix = QtGui.QPixmap(60, 60 + (30*qblGR))
         pix.fill(Qt.transparent)
@@ -12710,11 +12783,8 @@ class SpriteImage_PivotaBlock(SLib.SpriteImage_PivotRotationControlled):  # 522
                 self.yOffset = 16
             else:
                 self.yOffset = 0
-        if qblAcn == 1:
-            if qblCts != 0:
-                painter.drawTiledPixmap(0, 0, 60, 60, ImageCache['qbl0'])
-            else:
-                painter.drawTiledPixmap(0, 0, 60, 60, ImageCache['qbl16'])
+        if qblCts == CROWN:
+            painter.drawPixmap(0, 0, crownPicture(ImageCache['qbl0']))
         else:
             painter.drawTiledPixmap(0, 0, 60, 60, ImageCache['qbl{0}'.format(qblCts)])
 
@@ -12745,8 +12815,7 @@ class SpriteImage_PivotaBrick(SLib.SpriteImage_PivotRotationControlled):  # 522
         brkUD = self.parent.spritedata[2] & 0x1
         brkGR = self.parent.spritedata[2] & 0x2
         brkTL = self.parent.spritedata[2] & 0x4
-        brkCts = self.parent.spritedata[9] & 0xF
-        brkAcn = self.parent.spritedata[6] >> 4 & 0x1
+        brkCts = blockContents(self.parent.spritedata)
 
         pix = QtGui.QPixmap(60, 60 + (30*brkGR))
         pix.fill(Qt.transparent)
@@ -12760,11 +12829,8 @@ class SpriteImage_PivotaBrick(SLib.SpriteImage_PivotRotationControlled):  # 522
                 self.yOffset = 16
             else:
                 self.yOffset = 0
-        if brkAcn == 1:
-            if brkCts != 0:
-                painter.drawTiledPixmap(0, 0, 60, 60, ImageCache['brk0'])
-            else:
-                painter.drawTiledPixmap(0, 0, 60, 60, ImageCache['brk16'])
+        if brkCts == CROWN:
+            painter.drawPixmap(0, 0, crownPicture(ImageCache['brk0'], False))
         else:
             painter.drawTiledPixmap(0, 0, 60, 60, ImageCache['brk{0}'.format(brkCts)])
 

@@ -1681,6 +1681,13 @@ class SpritePickerWidget(QtWidgets.QTreeWidget):
 
         self.LoadItems()
 
+    @staticmethod
+    def noteToolTip(sdef):
+        """
+        An actor's notes as a tooltip that wraps ('' if it has none)
+        """
+        return '<qt>%s</qt>' % sdef.notes if sdef.notes else ''
+
     def LoadItems(self):
         """
         Loads tree widget items
@@ -1715,6 +1722,7 @@ class SpritePickerWidget(QtWidgets.QTreeWidget):
                             continue
                         snode.setText(0, '[id]: [name]'.replace('[id]', str(id)).replace('[name]', str(sdef.name)))
                         snode.setData(0, Qt.UserRole, id)
+                        snode.setToolTip(0, self.noteToolTip(sdef))
 
                     if isSearch:
                         SearchableItems.append(snode)
@@ -1727,6 +1735,7 @@ class SpritePickerWidget(QtWidgets.QTreeWidget):
                         snode = QtWidgets.QTreeWidgetItem()
                         snode.setText(0, f"[S] {sdef.name} ({str_id})")
                         snode.setData(0, Qt.UserRole, str_id)
+                        snode.setToolTip(0, self.noteToolTip(sdef))
                         cnode.addChild(snode)
                         if isSearch:
                             SearchableItems.append(snode)
@@ -2075,7 +2084,18 @@ class SpriteEditorWidget(QtWidgets.QWidget):
             bit = self.bit
             sdata = list(data)
 
-            if isinstance(bit, tuple):
+            if isinstance(bit, list):
+                # several runs: the last one takes the value's lowest bits
+                for run in reversed(bit):
+                    for n in reversed(range(*run)):
+                        off = 1 << (7 - ((n - 1) & 7))
+                        if value & 1:
+                            sdata[(n - 1) >> 3] |= off
+                        else:
+                            sdata[(n - 1) >> 3] &= 0xFF ^ off
+                        value >>= 1
+
+            elif isinstance(bit, tuple):
                 if bit[1] == bit[0] + 7 and bit[0] & 1 == 1:
                     # just one byte, this is easier
                     sdata[(bit[0] - 1) >> 3] = value & 0xFF
@@ -2850,7 +2870,10 @@ class SpriteEditorWidget(QtWidgets.QWidget):
                     return True
         elif hasattr(decoder, 'bit'):
             bit = decoder.bit
-            pairs = range(bit[0], bit[1] + 1) if isinstance(bit, tuple) else [bit]
+            if isinstance(bit, list):
+                pairs = [n for run in bit for n in range(*run)]
+            else:
+                pairs = range(bit[0], bit[1] + 1) if isinstance(bit, tuple) else [bit]
             for n in pairs:
                 bn = (n - 1) >> 3
                 bo = 7 - ((n - 1) & 7)
@@ -5315,6 +5338,7 @@ class LevelViewWidget(QtWidgets.QGraphicsView):
                 menu.setDefaultAction(settings)
             if isinstance(item, SpriteItem):
                 menu.addAction(GetIcon('info'), 'Info...', lambda: self.showActorInfo(item))
+            menu.addAction(mw.actions['selectsame'])
             menu.addSeparator()
             for name in ('copy', 'cut', 'duplicate', 'raise', 'lower'):
                 action = mw.actions.get(name)

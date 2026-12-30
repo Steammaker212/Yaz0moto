@@ -903,7 +903,6 @@
 		<checkbox nybble="9-10" title="Place Behind Other Sprites" mask="17" comment="Unused; when checked, it will be placed behind other sprites. (1100 gives this result, 0x11= 17)" category="behavior" />
 		<value nybble="11" title="Unknown Value 11" comment="Not used: the game's code for this sprite (profile 289) never reads these bits (checked in the decompiled code and the disassembly). Another actor reading them is not ruled out. Nintendo still sets it on 2 of 760 placed sprites." />
 		<value nybble="12" title="Unknown Value 12" comment="Not used: the game's code for this sprite (profile 289) never reads these bits (checked in the decompiled code and the disassembly). Another actor reading them is not ruled out. Nintendo still sets it on 12 of 760 placed sprites." />
-		<checkbox nybble="13" title="Spawn Acorn Mushroom" comment="When checked, it will spawn an Acorn Mushroom." category="behavior" />
 		<checkbox nybble="15" title="Unknown Flag 15" comment="Not used: no read in the block code (onCreate 0x605688B8 reads settings 2 bits 4, 12, 13 and the movement helper 0x60563294 bits 0-3 and 28)." />
 		<value nybble="16" title="Unknown Value 16" comment="Not used: no read in the block code (see nybble 15)." />
 		<value nybble="17" title="Unknown Value 17" comment="Bit 1: Challenge mode only, adds the block to the challenge list of tracked actors (sub_60003D84). Bit 2: stored at +0x1AFC and read when the block spawns its item (0x605B5A3C); effect not decoded. Partly understood." />
@@ -912,78 +911,91 @@
             <entry value="1">Two-Way (70, 642)</entry>
             <entry value="8">Clapping controller (?)</entry>
         </list>
-		<list nybble="20" title="Contains" comment="The contents of the question block" category="behavior">
+		<list bit="52,77-80" title="Contains" comment="The contents of the question block" category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
 			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 		<value nybble="21-22" title="Movement ID" comment="Known matched sprites: 70" id_type="movement" category="movement" />
 	</sprite>
 	<sprite id="60" name="Brick Block" notes="Just an ordinary brick block that can also be movement controlled.">
 		<value nybble="12" title="Unknown Value 12" comment="Not used: the game's code for this sprite (profile 291) never reads these bits (checked in the decompiled code and the disassembly). Another actor reading them is not ruled out. Nintendo still sets it on 1 of 1475 placed sprites." />
-		<checkbox nybble="13" title="Spawn Acorn Mushroom" comment="If checked, it spawns an acorn mushroom." category="behavior" />
         <list nybble="19" title="Movement Type" comment="Specifies which movement controller to hook to." category="movement">
             <entry value="0">None / Path (100)</entry>
             <entry value="1">Two-Way (70, 642)</entry>
             <entry value="8">Clapping controller (?)</entry>
         </list>
-		<list nybble="20" title="Contains" category="behavior">
+		<list bit="52,77-80" title="Contains" category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 		<value nybble="21-22" title="Movement ID" comment="Can match to 70 for sure." id_type="movement" category="movement" />
 	</sprite>
     <sprite id="61" name="Invisible Item Block">
-		<checkbox nybble="13" title="Spawns Acorn Mushroom" comment="When ticked, it spawns an acorn mushroom." category="behavior" />
 		<list nybble="19" title="Movement Type" comment="Specifies which movement controller to hook to." category="movement">
             <entry value="0">None / Path (100)</entry>
             <entry value="1">Two-Way (70, 642)</entry>
             <entry value="8">Clapping controller (?)</entry>
         </list>
-		<list nybble="20" title="Contains" category="behavior">
+		<list bit="52,77-80" title="Contains" category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 		<value nybble="21-22" title="Movement ID" id_type="movement" category="movement" />
 	</sprite>
@@ -2441,48 +2453,57 @@
 	<sprite id="147" name="Question Block - Uses Lines" notes="A question block that runs on a line. To make it work, place it a block above the line.">
 		<checkbox nybble="8" title="Counter-Clockwise" comment="When checked, makes the ? block go counter clockwise." category="behavior" />
 		<value nybble="11" title="Unknown Value 11" comment="No read found anywhere: this sprite own code (profile 296, decompiled and disassembly) never reads it. Other actors were checked too: none of the 241 functions that fetch an actor by ID read its settings, no code that tests for this profile reads them, and no load of these bits through another actor pointer leads back to this sprite. Nintendo still sets it on 2 of 6 placed sprites." />
-		<checkbox nybble="13" title="Spawn Acorn Mushroom" comment="Nybble 20 needs to be 0 for this to work. Works perfectly." category="behavior" />
 		<checkbox nybble="16" title="Faster Movement" comment="Ticking this would make the ? block move faster." category="behavior" />
-		<list nybble="20" title="Contains" comment="The contents of the item block." category="behavior">
+		<list bit="52,77-80" title="Contains" comment="The contents of the item block." category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 	</sprite>
 	<sprite id="148" name="Brick Block - Uses Lines" notes="A brick block that follows a line.">
 		<checkbox nybble="8" title="Counter-Clockwise" comment="When checked, makes the ? block go counter clockwise." category="behavior" />
 		<value nybble="11" title="Unknown Value 11" comment="Not used: this sprite own code (profile 297, decompiled and disassembly) never reads it. Other actors were checked too: none of the 241 functions that fetch an actor by ID read its settings, no code that tests for this profile reads them, and no load of these bits through another actor pointer leads back to this sprite." />
 		<checkbox nybble="16" title="Faster Movement" comment="Ticking this would make the ? block move faster." category="behavior" />
-		<list nybble="20" title="Contents" comment="Contents of the brick block." category="behavior">
+		<list bit="52,77-80" title="Contents" comment="Contents of the brick block." category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 	</sprite>
 	<sprite id="149" name="Shifting Rectangle Platform-controlled Coin">
@@ -2571,24 +2592,28 @@
 			<entry value="1">Left and Right</entry>
 			<entry value="2">Up and Down</entry>
 		</list>
-		<checkbox nybble="13" title="Spawn Acorn Mushroom" comment="When checked, the ? block will spawn an Acorn Mushroom." category="behavior" />
-		<list nybble="20" title="Contents" comment="The contents of the ? block." category="behavior">
+		<list bit="52,77-80" title="Contents" comment="The contents of the ? block." category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 		<value nybble="21-22" title="Movement ID" comment="Use this to hook the sprite to a movement controller." id_type="movement" category="movement" />
 	</sprite>
@@ -3396,31 +3421,35 @@
 			<entry value="15">15°</entry>
 		</list>
 		<value nybble="12" title="Unused Flag 12" />
-		<checkbox nybble="13" title="Spawn Acorn Mushroom" comment="When checked, it will spawn an acorn mushroom." category="behavior" />
 		<checkbox nybble="15" title="Unused Flag 15" />
 		<checkbox nybble="16" title="Place Behind Other Sprites" category="behavior" />
 		<checkbox nybble="17" title="Challenge Mode Block" comment="Only in Challenge mode: bit 1 adds the block to the challenge list of tracked actors (sub_60003D84), like the coin." category="behavior" />
-		<list nybble="20" title="Contains" category="behavior">
+		<list bit="52,77-80" title="Contains" category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 		<value nybble="21-22" title="Movement ID" comment="Use this to link this block to a rotation movement controller." id_type="movement" category="movement" />
 	</sprite>
-	<sprite id="191" name="Pivotal-rotation-controlled Brick Block" notes="Maybe checkbox at nybble 13 to make this spawn an acorn mushroom...">
+	<sprite id="191" name="Pivotal-rotation-controlled Brick Block">
 		<value nybble="4" title="Unknown Value 4" comment="Not used: the game's code for this sprite (profile 302) never reads these bits (checked in the decompiled code and the disassembly). Another actor reading them is not ruled out." />
         <checkbox nybble="6" mask="1" title="Upside Down*" comment="Does not work with Gyroscopic or Tilted" category="behavior" requirednybble="21-22" requiredval="1-255"/>
         <dualbox bit="24" title1="Clockwise Tilt" title2="Counter-Clockwise Tilt" comment="When checked, this Goomba doesn't despawn when leaving the visible camera window." category="behavior" requirednybble="21-22" requiredval="0" />
@@ -3464,26 +3493,30 @@
 			<entry value="15">15°</entry>
 		</list>
 		<value nybble="12" title="Unknown Value 12" comment="Bit 1 sets a flag of the block (+7377) when it loads. Effect not decoded. Partly understood." />
-        <checkbox nybble="13" title="Acorn Mushroom*" comment="When checked, the contents must be set to 'Nothing'." category="behavior" />
 		<value nybble="15" title="Stays loaded off-screen" comment="Bit 1 clears the block flag +7384 (the constructor sets it to 1); while the flag is set the block runs StageActor::cullCheck every frame (onExecute 0x605638C8) and despawns off-screen. So with this bit set the block never despawns." category="behavior" />
 		<value nybble="16" title="Z-Order" category="behavior" />
-		<list nybble="20" title="Content" comment="Set the content of this block. It is assumed that you can make it spawn a Super Acorn by setting nybble 13 to one, and this to zero." category="behavior">
+		<list bit="52,77-80" title="Content" comment="Set the content of this block." category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 		<value nybble="21-22" title="Movement ID" comment="Use this to link this block to a rotation movement controller." id_type="movement" category="movement" />
 	</sprite>
@@ -3618,24 +3651,28 @@
 		<checkbox nybble="13" title="No Manual Coin Spawn" comment="If there is a coin tail, make the coins already be there on spawn. Otherwise, they will pop in one by one." category="behavior" />
 	</sprite>
 	<sprite id="205" name="Floating Question Block [UNUSED]" notes="Makes the water assigned rise all the way to the top of the zone if not placed in water. Must be placed at the top of the water area to function properly.">
-		<checkbox nybble="13" title="Spawns Acorn Mushroom" comment="Spawns an Acorn Mushroom." category="behavior" />
-		<list nybble="20" title="Contains" comment="What the ? block contains." category="behavior">
+		<list bit="52,77-80" title="Contains" comment="What the ? block contains." category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 	</sprite>
 	<sprite id="206" name="Boom Boom (W1 - Flailing)" notes="The Acorn Plains version of Boom boom. Settings: Nintendo never sets any on this sprite (checked in every Wii U and Deluxe level). No settings read was found in its code either, so it most likely has none." />
@@ -4082,7 +4119,6 @@
 		<value nybble="5-6" title="Group ID" comment="The ID used to chain sprites together. Use sprite 196 to create the groups." id_type="group" category="behavior" />
 		<checkbox nybble="8" title="Start Left/Down" comment="When checked, makes the block go left or down on the line it's placed on." category="behavior" />
 		<value nybble="11" title="Unknown Value 11" comment="Not used: this sprite own code (profile 298, decompiled and disassembly) never reads it. Other actors were checked too: none of the 241 functions that fetch an actor by ID read its settings, no code that tests for this profile reads them, and no load of these bits through another actor pointer leads back to this sprite." />
-		<checkbox nybble="13" title="Spawn Acorn Mushroom" comment="Nybble 20 needs to be 0 for this to work. Works perfectly." category="behavior" />
 		<list nybble="16" title="Speed" comment="Determines the speed that the block will travel along the Line." category="behavior">
 			<entry value="4">Very Slow</entry>
 			<entry value="5">Slow</entry>
@@ -4093,30 +4129,34 @@
 			<entry value="7">Faster</entry>
 			<entry value="3">Very Fast</entry>
 		</list>
-		<list nybble="20" title="Contains" comment="The contents of the item block." category="behavior">
+		<list bit="52,77-80" title="Contains" comment="The contents of the item block." category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 	</sprite>
 	<sprite id="234" name="Grouped Brick Block - Uses Lines [UNUSED]">
 		<value nybble="5-6" title="Group ID" comment="The ID used to chain sprites together. Use sprite 196 to create the groups." id_type="group" category="behavior" />
 		<checkbox nybble="8" title="Start Left/Down" comment="When checked, makes the block go left or down on the line it's placed on." category="behavior" />
 		<value nybble="11" title="Unknown Value 11" comment="Not used: this sprite own code (profile 299, decompiled and disassembly) never reads it. Other actors were checked too: none of the 241 functions that fetch an actor by ID read its settings, no code that tests for this profile reads them, and no load of these bits through another actor pointer leads back to this sprite." />
-		<checkbox nybble="13" title="Spawn Acorn Mushroom" comment="Nybble 20 needs to be 0 for this to work. Works perfectly." category="behavior" />
 		<list nybble="16" title="Speed" comment="Determines the speed that the block will travel along the Line." category="behavior">
 			<entry value="4">Very Slow</entry>
 			<entry value="5">Slow</entry>
@@ -4127,23 +4167,28 @@
 			<entry value="7">Faster</entry>
 			<entry value="3">Very Fast</entry>
 		</list>
-		<list nybble="20" title="Contains" comment="The item in the brick block." category="behavior">
+		<list bit="52,77-80" title="Contains" comment="The item in the brick block." category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 	</sprite>
 	<sprite id="235" name="Fire Bar" notes="A base containing up to 16 bars made of hot fireballs. Its speed can be changed, and the length of the fire bars can also be configured. Unfortunately, it's not possible to set the length of individual fire bars.">
@@ -4838,24 +4883,28 @@
 	</sprite>
 	<sprite id="295" name="Note Block" notes="A block that you can jump on for a small boost. Also makes a ringing noise when jumped on!">
 		<value nybble="9" title="Width*" comment="*Changes the width of the model, but not the collision"/>
-		<checkbox nybble="13" title="Contains Acorn Mushroom" comment="Spawns an Acorn Mushroom if checked." category="behavior" />
-		<list nybble="20" title="Contains" comment="What the note block contains inside it." category="behavior">
-			<entry value="0">Empty</entry>
-			<entry value="1">1 Coin</entry>
+		<list bit="52,77-80" title="Contains" comment="What the note block contains inside it." category="behavior">
+			<entry value="0">Nothing</entry>
+			<entry value="1">1 coin</entry>
 			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
-			<entry value="4">Propeller Shroom</entry>
+			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
 			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
 			<entry value="8">Continuous Star</entry>
 			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
-			<entry value="11">1-Up</entry>
+			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Mushroom (if small)</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
 			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 	</sprite>
 	<sprite id="296" name="Lemmy Koopa" notes="The W1 boss. Settings: Nintendo never sets any on this sprite (checked in every Wii U and Deluxe level). No settings read was found in its code either, so it most likely has none." />
@@ -5476,24 +5525,24 @@
 			<entry value="2">Tall and skinny (4x2)</entry>
 			<entry value="3">Big square (4x4)</entry>
 		</list>
-		<checkbox nybble="13" title="Spawn Super Acorn" comment="Check this to spawn a Super Acorn. Nybble 20 must be 0." category="behavior" />
-		<list nybble="20" title="Contains" comment="What the wooden box will throw out when broken." category="behavior">
+		<list bit="52,77-80" title="Contains" comment="What the wooden box will throw out when broken: its own table, not the ? block's." category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire Flower</entry>
+			<entry value="2">Super Mushroom</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
 			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous Star</entry>
+			<entry value="8">Nothing</entry>
 			<entry value="9">Yoshi Egg</entry>
-			<entry value="10">10 Coins</entry>
+			<entry value="10">5 coins</entry>
 			<entry value="11">1-UP</entry>
-			<entry value="12">Vine</entry>
-			<entry value="13">Springboard/Trampoline</entry>
-			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="12">Nothing</entry>
+			<entry value="13">Nothing</entry>
+			<entry value="14">1 coin, or nothing if small</entry>
 			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
 		</list>
 	</sprite>
 	<sprite id="339" name="Wooden Box Spawner [UNUSED]" notes="Spawns wooden boxes of different sizes.">
@@ -6158,53 +6207,62 @@
 		<checkbox nybble="6" mask="2" title="Gyroscopic Movement" category="behavior" />
 		<checkbox nybble="6" mask="4" title="Tilted" category="behavior" />
 		<checkbox nybble="6" mask="8" title="Unknown Value 6 Mask 8" comment="Not used: this sprite own code (profile 305, decompiled and disassembly) never reads it. Other actors were checked too: none of the 241 functions that fetch an actor by ID read its settings, no code that tests for this profile reads them, and no load of these bits through another actor pointer leads back to this sprite." />
-		<value nybble="13" title="Acorn Mushroom" category="behavior" />
+		<value bit="49-51" title="Unknown Value 13" />
 		<value nybble="15" title="Unknown Value 15" comment="Bit 1: the block deletes itself while a challenge whose data sets flag 0x10 is active (challenge data +134, copied to a global by sub_60452470 from the challenge replay code)." />
-		<list nybble="20" title="Contains" category="behavior">
-			<entry value="0">Nothing (unused)</entry>
+		<list bit="52,77-80" title="Contains" category="behavior">
+			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
 			<entry value="2">Fire Flower</entry>
-			<entry value="3">Fire Flower (unused)</entry>
-			<entry value="4">Propeller Mushroom (unused)</entry>
-			<entry value="5">Penguin Suit (unused)</entry>
-			<entry value="6">Mini mushroom (unused)</entry>
-			<entry value="7">Star (unused)</entry>
-			<entry value="8">Continuous star (unused)</entry>
-			<entry value="9">Yoshi egg (unused)</entry>
-			<entry value="10">10-Coin (unused)</entry>
-			<entry value="11">1-UP (unused)</entry>
-			<entry value="12">Vine (unused)</entry>
-			<entry value="13">Spring (unused)</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower (unused)</entry>
+			<entry value="3">Fire Flower</entry>
+			<entry value="4">Propeller Mushroom</entry>
+			<entry value="5">Penguin Suit</entry>
+			<entry value="6">Mini Mushroom</entry>
+			<entry value="7">Star</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
+			<entry value="10">10-Coin</entry>
+			<entry value="11">1-UP</entry>
+			<entry value="12">Vine</entry>
+			<entry value="13">Spring</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 		<value nybble="21-22" title="Movement ID" comment="Use this to link this sprite to a rotation movement controller." id_type="movement" category="movement" />
 	</sprite>
-	<sprite id="398" name="Event Controller - Brick Block (Rotation-controlled)" notes="A brick block that can be moved by a movement controller. Probably has a checkbox at nybble 13 that makes it spawn an acorn mushroom.">
+	<sprite id="398" name="Event Controller - Brick Block (Rotation-controlled)" notes="A brick block that can be moved by a movement controller.">
 		<value nybble="3-4" title="Target Event ID" comment="Triggers this event when hit." id_type="event" category="events" />
 		<checkbox nybble="6" mask="1" title="Upside Down" category="behavior" />
 		<checkbox nybble="6" mask="2" title="Gyroscopic Movement" category="behavior" />
 		<checkbox nybble="6" mask="4" title="Tilted" category="behavior" />
 		<checkbox nybble="6" mask="8" title="Unknown Value 6 Mask 8" comment="Not used: this block reads only the 2 bit of nybble 6 (0x60573884: ldrb [#0x17]; tst #2)." />
-		<checkbox nybble="13" title="Acorn Mushroom" category="behavior" />
 		<value nybble="15" title="Unknown Value 15" comment="Bit 1: the block deletes itself while a challenge whose data sets flag 0x10 is active (challenge data +134, copied to a global by sub_60452470 from the challenge replay code)." />
-		<list nybble="20" title="Contains" comment="The content of this block." category="behavior">
-            <entry value="0">Nothing (unused)</entry>
-            <entry value="1">1 coin</entry>
-            <entry value="2">Fire Flower</entry>
-            <entry value="3">Fire Flower (unused)</entry>
-            <entry value="4">Propeller Mushroom (unused)</entry>
-            <entry value="5">Penguin Suit (unused)</entry>
-            <entry value="6">Mini mushroom (unused)</entry>
-            <entry value="7">Star (unused)</entry>
-            <entry value="8">Continuous star (unused)</entry>
-            <entry value="9">Yoshi egg (unused)</entry>
-            <entry value="10">10-Coin (unused)</entry>
-            <entry value="11">1-UP (unused)</entry>
-            <entry value="12">Vine (unused)</entry>
-            <entry value="13">Spring (unused)</entry>
-            <entry value="14">Super mushroom (if small)</entry>
-            <entry value="15">Ice flower (unused)</entry>
+		<list bit="52,77-80" title="Contains" comment="The content of this block." category="behavior">
+			<entry value="0">Nothing</entry>
+			<entry value="1">1 coin</entry>
+			<entry value="2">Fire Flower</entry>
+			<entry value="3">Fire Flower</entry>
+			<entry value="4">Propeller Mushroom</entry>
+			<entry value="5">Penguin Suit</entry>
+			<entry value="6">Mini Mushroom</entry>
+			<entry value="7">Star</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
+			<entry value="10">10-Coin</entry>
+			<entry value="11">1-UP</entry>
+			<entry value="12">Vine</entry>
+			<entry value="13">Spring</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 		<value nybble="21-22" title="Movement ID" comment="Use this to link this sprite to a movement controller." id_type="movement" category="movement" />
 	</sprite>
@@ -6332,23 +6390,28 @@
 	<sprite id="421" name="Ludwig's Airship in Background" notes="Settings: Nintendo never sets any on this sprite (checked in every Wii U and Deluxe level). No settings read was found in its code either, so it most likely has none." />
 	<sprite id="422" name="Big Brick Block">
 		<value nybble="14" title="Unknown Value 14" comment="Bit 1 sets the block collider field +0xE0 to 5 when it loads; what that changes is not decoded. Nintendo uses it on 16 blocks. Partly understood." />
-		<list nybble="20" title="Contains" comment="Value 10: Breaks when hit by shell from the sides. " category="behavior">
+		<list bit="52,77-80" title="Contains" comment="Value 10: Breaks when hit by shell from the sides. " category="behavior">
 			<entry value="0">Nothing</entry>
-			<entry value="1">One Coin</entry>
+			<entry value="1">1 coin</entry>
 			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
-			<entry value="4">Propeller Suit</entry>
+			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
 			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">UNUSED</entry>
-			<entry value="9">Yoshi</entry>
-			<entry value="10">10 coins</entry>
-			<entry value="11">1-up</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
+			<entry value="10">10-Coin</entry>
+			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Mushroom if small</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
 			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 	</sprite>
 	<sprite id="423" name="Minigame Controller">
@@ -6798,24 +6861,28 @@
 		</list>
 	</sprite>
 	<sprite id="475" name="Big Question Block" notes="A question block that is 2 x 2 in size, rather than the original 1 x 1.">
-		<checkbox nybble="13" title="Spawn Acorn Mushroom" category="behavior" />
-		<list nybble="20" title="Contains" category="behavior">
+		<list bit="52,77-80" title="Contains" category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
 			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 	</sprite>
 	<sprite id="476" name="Big Koopa Troopa" notes="Loaded Files: nokonokoBig.szs">
@@ -7438,44 +7505,54 @@
 		<value nybble="21-22" title="Movement ID" comment="Use this to match this sprite to a movement controller (always 70?)." id_type="movement" category="movement" />
 	</sprite>
 	<sprite id="525" name="Screen-following Question Block" notes="A ? block that follows its screen placement.">
-		<list nybble="20" title="Contains" comment="What the ? block contains." category="behavior">
+		<list bit="52,77-80" title="Contains" comment="What the ? block contains." category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 	</sprite>
 	<sprite id="526" name="Screen-following Brick Block">
 		<checkbox nybble="10" title="Z-Order" comment="Makes the sprite be on Layer 2." category="behavior" />
-		<list nybble="20" title="Contains" comment="What the block contains." category="behavior">
+		<list bit="52,77-80" title="Contains" comment="What the block contains." category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 	</sprite>
 	<sprite id="527" name="Peach Ending Cutscene Controller" notes="Used with Peach (469). See 8-43 A4 (NSLU and/or NSMBU). Seems to be picky about its position, the entrance position, etc... Settings: Nintendo never sets any on this sprite (checked in every Wii U and Deluxe level). No settings read was found in its code either, so it most likely has none." />
@@ -8741,25 +8818,30 @@ Really has no real use. Settings: Nintendo never sets any on this sprite (checke
 	<sprite id="677" name="Underwater Effect Filter - NSLU">
 		<value nybble="11" title="Unknown Value 11" comment="Read by the game (disassembly at 0x606F2E78: ldr ip, [r0, #0x14] | and r2, ip, #3 | str r2, [r0, r1] | mov r1, r0). What it changes was not decoded. Partly understood." />
 	</sprite>
-	<sprite id="678" name="Event-activated Invisible Item Block - NSLU" notes="Might have hidden settings (like spawning an acorn mushroom). This is just an invisible block that is only present when a certain event has been activated.">
+	<sprite id="678" name="Event-activated Invisible Item Block - NSLU" notes="This is just an invisible block that is only present when a certain event has been activated.">
 		<value nybble="4" title="Triggering Event ID" comment="The block is only there when this event is activated." id_type="event" category="events" />
-		<list nybble="20" title="Contents" comment="Assumed to be the same as nybble 20 of sprite 61, due to matching value 12." category="behavior">
+		<list bit="52,77-80" title="Contents" comment="Assumed to be the same as nybble 20 of sprite 61, due to matching value 12." category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 	</sprite>
 	<sprite id="679" name="Pivotal-rotation-controlled Pipe - NSLU">
@@ -8840,24 +8922,29 @@ Really has no real use. Settings: Nintendo never sets any on this sprite (checke
 		<value nybble="21-22" title="Movement ID" comment="Bolt ID / Path Controller ID" id_type="movement" category="movement" />
 	</sprite>
 	<sprite id="682" name="River Piranha Plant - NSLU" notes="A river piranha plant. Needs to be placed half a block above the water sprite (88) to appear. Settings: Nintendo never sets any on this sprite (checked in every Wii U and Deluxe level). No settings read was found in its code either, so it most likely has none." />
-	<sprite id="683" name="Question Block - NSLU" notes="Probably has hidden values.">
-		<list nybble="20" title="Content" category="behavior">
+	<sprite id="683" name="Question Block - NSLU">
+		<list bit="52,77-80" title="Content" category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
-			<entry value="2">Fire flower</entry>
+			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 		<value nybble="21-22" title="Movement ID" id_type="movement" category="movement" />
 	</sprite>
@@ -8906,7 +8993,29 @@ Really has no real use. Settings: Nintendo never sets any on this sprite (checke
 	<sprite id="691" name="Luigi Signboard (9-9, &quot;THANK YOU!!&quot; Sign)" notes="This sprite, plus 718, make the sign.
 Maybe one of them makes the player look at the screen quicker? And the other is the actual logo? Settings: Nintendo never sets any on this sprite (checked in every Wii U and Deluxe level). No settings read was found in its code either, so it most likely has none." />
 	<sprite id="692" name="Brick Block - NSLU">
-		<value nybble="20" title="Unknown Value 20" comment="Read by the game (disassembly at 0x60563294: ldr r0, [r0, #0x18] | mov r1, #0x10 | and r1, r1, r0, lsr #24 | and r0, r0, #0xf). What it changes was not decoded. Partly understood." />
+		<list bit="52,77-80" title="Contains" comment="What the block contains." category="behavior">
+			<entry value="0">Nothing</entry>
+			<entry value="1">1 coin</entry>
+			<entry value="2">Fire Flower</entry>
+			<entry value="3">Fire Flower</entry>
+			<entry value="4">Propeller Mushroom</entry>
+			<entry value="5">Penguin Suit</entry>
+			<entry value="6">Mini Mushroom</entry>
+			<entry value="7">Star</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
+			<entry value="10">10-Coin</entry>
+			<entry value="11">1-UP</entry>
+			<entry value="12">Vine</entry>
+			<entry value="13">Spring</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
+		</list>
 		<value nybble="21-22" title="Movement ID?" comment="Not decided: the code reads this whole settings word (or passes it on) in a way the tools could not follow to these bits (profile 292)." id_type="movement" category="movement" />
 	</sprite>
 	<sprite id="693" name="Pivotal-rotation-controlled Pendulum (Spinner, Ball 'n' Chain) - NSLU" notes="A swinging spiked ball on a spiked chain. Does not spawn if not tied to a movement controller.">
@@ -8975,7 +9084,29 @@ Maybe one of them makes the player look at the screen quicker? And the other is 
 		<value nybble="12" title="Length" comment="Amount of body pieces. Total length in blocks is (value+1)*2." category="behavior" />
 	</sprite>
 	<sprite id="701" name="Path-controlled Brick Block (Vertical)">
-		<value nybble="20" title="Unknown Value 20" comment="Read by the game (disassembly at 0x60563294: ldr r0, [r0, #0x18] | mov r1, #0x10 | and r1, r1, r0, lsr #24 | and r0, r0, #0xf). What it changes was not decoded. Partly understood." />
+		<list bit="52,77-80" title="Contains" comment="What the block contains." category="behavior">
+			<entry value="0">Nothing</entry>
+			<entry value="1">1 coin</entry>
+			<entry value="2">Fire Flower</entry>
+			<entry value="3">Fire Flower</entry>
+			<entry value="4">Propeller Mushroom</entry>
+			<entry value="5">Penguin Suit</entry>
+			<entry value="6">Mini Mushroom</entry>
+			<entry value="7">Star</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
+			<entry value="10">10-Coin</entry>
+			<entry value="11">1-UP</entry>
+			<entry value="12">Vine</entry>
+			<entry value="13">Spring</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
+		</list>
 		<value nybble="21-22" title="Movement ID" comment="Probably." id_type="movement" category="movement" />
 	</sprite>
 	<sprite id="702" name="Wiggler - NSLU" notes="Unknown difference from NSMBU wiggler. Settings: Nintendo never sets any on this sprite (checked in every Wii U and Deluxe level). No settings read was found in its code either, so it most likely has none." />
@@ -8995,25 +9126,30 @@ Maybe one of them makes the player look at the screen quicker? And the other is 
 		<checkbox nybble="12" title="Spins counter clockwise" comment="If this is checked, the boos will spin counterclockwise." category="behavior" />
 		<value nybble="20" title="Movement ID" comment="Hooks to a Movement Controller, but is hasn't been tested yet." id_type="movement" category="movement" />
 	</sprite>
-	<sprite id="704" name="Brick Block (2) - NSLU" notes="Maybe a there's a checkbox on a nybble to make this contain an acorn mushroom.">
+	<sprite id="704" name="Brick Block (2) - NSLU">
 		<value nybble="6" title="Unknown Value 6" comment="Read by the game (0x60562ABC: if ( (FIELD_U32(a1, 20) &amp; 0x2000000) == 0 )). What it changes was not decoded. Partly understood." />
-		<list nybble="20" title="Contents" comment="What the brick block contains." category="behavior">
+		<list bit="52,77-80" title="Contents" comment="What the brick block contains." category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
 			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 		<value nybble="21-22" title="Movement ID" id_type="movement" category="movement" />
 	</sprite>
@@ -9101,29 +9237,56 @@ Maybe one of them makes the player look at the screen quicker? And the other is 
 	</sprite>
 	<sprite id="706" name="Pivotal-rotation-controlled Brick Block - NSLU 9-9">
 		<value nybble="6" title="Unknown Value 6" comment="Read by the game (0x60562ABC: if ( (FIELD_U32(a1, 20) &amp; 0x2000000) == 0 )). What it changes was not decoded. Partly understood." />
-		<list nybble="20" title="Contents" comment="What the Brick Block contains." category="behavior">
+		<list bit="52,77-80" title="Contents" comment="What the Brick Block contains." category="behavior">
 			<entry value="0">Nothing</entry>
 			<entry value="1">1 coin</entry>
 			<entry value="2">Fire Flower</entry>
 			<entry value="3">Fire Flower</entry>
 			<entry value="4">Propeller Mushroom</entry>
 			<entry value="5">Penguin Suit</entry>
-			<entry value="6">Mini mushroom</entry>
+			<entry value="6">Mini Mushroom</entry>
 			<entry value="7">Star</entry>
-			<entry value="8">Continuous star</entry>
-			<entry value="9">Yoshi egg</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
 			<entry value="10">10-Coin</entry>
 			<entry value="11">1-UP</entry>
 			<entry value="12">Vine</entry>
 			<entry value="13">Spring</entry>
-			<entry value="14">Super mushroom (if small)</entry>
-			<entry value="15">Ice flower</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
 		</list>
 		<value nybble="21-22" title="Movement ID" comment="Use this to link the block to a movement controller." id_type="movement" category="movement" />
 	</sprite>
 	<sprite id="707" name="Pivotal-rotation-controlled Question Block - NSLU 9-9">
 		<value nybble="6" title="Unknown Value 6" comment="Read by the game (0x60562ABC: if ( (FIELD_U32(a1, 20) &amp; 0x2000000) == 0 )). What it changes was not decoded. Partly understood." />
-		<checkbox nybble="13" title="Spawn Acorn Mushroom" comment="When checked, it will spawn an Acorn Mushroom." category="behavior" />
+		<list bit="52,77-80" title="Contains" comment="What the block contains." category="behavior">
+			<entry value="0">Nothing</entry>
+			<entry value="1">1 coin</entry>
+			<entry value="2">Fire Flower</entry>
+			<entry value="3">Fire Flower</entry>
+			<entry value="4">Propeller Mushroom</entry>
+			<entry value="5">Penguin Suit</entry>
+			<entry value="6">Mini Mushroom</entry>
+			<entry value="7">Star</entry>
+			<entry value="8">Continuous Star</entry>
+			<entry value="9">Yoshi Egg</entry>
+			<entry value="10">10-Coin</entry>
+			<entry value="11">1-UP</entry>
+			<entry value="12">Vine</entry>
+			<entry value="13">Spring</entry>
+			<entry value="14">Super Mushroom (if small)</entry>
+			<entry value="15">Ice Flower</entry>
+			<entry value="16">Super Acorn</entry>
+			<entry value="17" game="deluxe">Super Crown (coin if nobody plays Toadette)</entry>
+			<entry value="18" game="deluxe">Super Mushroom (coin if big)</entry>
+			<entry value="19" game="deluxe">Super Acorn (Super Mushroom if small)</entry>
+			<entry value="20" game="deluxe">Yoshi Egg (same as 9)</entry>
+		</list>
 		<value nybble="21-22" title="Movement ID" comment="Use this to attach a sprite to a movement controller." id_type="movement" category="movement" />
 	</sprite>
 	<sprite id="708" name="Autoscrolling Player Effect (?)- NSLU" notes="This sprite sets a flag on player actors, and deletes itself. It is still unknown what this flag does. Settings: Nintendo never sets any on this sprite (checked in every Wii U and Deluxe level). No settings read was found in its code either, so it most likely has none." />

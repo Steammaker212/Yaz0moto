@@ -416,6 +416,26 @@ class SpriteDefinition:
         return (start, end)
 
     @staticmethod
+    def parseBits(sbit, sft):
+        """
+        Parses a field's "nybble" (sft = 2) or "bit" (sft = 0) attribute: '20', '77-80', or
+        several runs whose bits are joined, the first run's the highest ('52,77-80').
+        Returns (bit, number of bits), bit being a bit number, a (start, end + 1) range or
+        a list of ranges.
+        """
+        runs = []
+        for part in sbit.split(','):
+            first, _, last = part.strip().partition('-')
+            runs.append((((int(first) - 1) << sft) + 1, (int(last or first) << sft) + 1))
+        width = sum(end - start for start, end in runs)
+
+        if len(runs) > 1:
+            return runs, width
+        if not sft and '-' not in sbit:
+            return runs[0][0], 1
+        return runs[0], width
+
+    @staticmethod
     def _parse_required(attribs):
         """
         Parse requirednybble/requiredval from field attributes.
@@ -508,19 +528,7 @@ class SpriteDefinition:
                     sbit = attribs['bit']
                     sft = 0
 
-                if not '-' in sbit:
-                    if not sft:
-                        # just 1 bit
-                        bit = int(sbit)
-
-                    else:
-                        # just 4 bits
-                        bit = (((int(sbit) - 1) << 2) + 1, (int(sbit) << 2) + 1)
-
-                else:
-                    # different number of bits
-                    getit = sbit.split('-')
-                    bit = (((int(getit[0]) - 1) << sft) + 1, (int(getit[1]) << sft) + 1)
+                bit, _ = SpriteDefinition.parseBits(sbit, sft)
 
                 if 'mask' in attribs:
                     mask = int(attribs['mask'])
@@ -581,27 +589,14 @@ class SpriteDefinition:
                     sbit = attribs['bit']
                     sft = 0
 
-                if not '-' in sbit:
-                    if not sft:
-                        # just 1 bit
-                        bit = int(sbit)
-                        max = 2
-
-                    else:
-                        # just 4 bits
-                        bit = (((int(sbit) - 1) << 2) + 1, (int(sbit) << 2) + 1)
-                        max = 16
-
-                else:
-                    # different number of bits
-                    getit = sbit.split('-')
-                    bit = (((int(getit[0]) - 1) << sft) + 1, (int(getit[1]) << sft) + 1)
-                    max = 1 << (bit[1] - bit[0])
+                bit, width = SpriteDefinition.parseBits(sbit, sft)
+                max = 1 << width
 
                 entries = []
                 existing = [None for i in range(max)]
                 for e in field:
                     if e.tag != 'entry': continue
+                    if e.get('game') == 'deluxe' and not globals.IsNSMBUDX: continue
 
                     i = int(e.attrib['value'])
                     entries.append((i, e.text))
@@ -620,22 +615,8 @@ class SpriteDefinition:
                     sbit = attribs['bit']
                     sft = 0
 
-                if not '-' in sbit:
-                    if not sft:
-                        # just 1 bit
-                        bit = int(sbit)
-                        max = 2
-
-                    else:
-                        # just 4 bits
-                        bit = (((int(sbit) - 1) << 2) + 1, (int(sbit) << 2) + 1)
-                        max = 16
-
-                else:
-                    # different number of bits
-                    getit = sbit.split('-')
-                    bit = (((int(getit[0]) - 1) << sft) + 1, (int(getit[1]) << sft) + 1)
-                    max = 1 << (bit[1] - bit[0])
+                bit, width = SpriteDefinition.parseBits(sbit, sft)
+                max = 1 << width
 
                 id_type = attribs.get('id_type', None)
                 fields.append((2, attribs['title'], bit, max, comment, id_type, attribs.get('category', None), required))
@@ -671,9 +652,16 @@ class SpriteDefinition:
 def extract_field_value(data, bit):
     """
     Extract a value from sprite data bytes given the bit specification used in
-    field tuples (int for single bit, tuple (start, end) for a range, 1-indexed LTR BE).
+    field tuples (int for single bit, tuple (start, end) for a range, 1-indexed LTR BE,
+    list of ranges for several joined runs, the first one's bits the highest).
     Shared between PropertyDecoder and IDValuePropertyDecoder.collect_used_ids().
     """
+    if isinstance(bit, list):
+        value = 0
+        for run in bit:
+            for n in range(*run):
+                value = (value << 1) | extract_field_value(data, n)
+        return value
     if isinstance(bit, tuple):
         if bit[1] == bit[0] + 7 and bit[0] & 1 == 1:
             return data[(bit[0] - 1) >> 3]

@@ -7,6 +7,9 @@ addresses, is in `docs/sprite-research.md` and in the field's comment in the edi
 
 ## New things you can do
 
+### Put anything in a block (one Contains list)
+The Super Acorn is entry 16 of *Contains* now, not a checkbox. Deluxe levels can also use 17 (Super Crown, a coin if nobody plays Toadette), 18 (Super Mushroom, a coin if big), 19 (Super Acorn) and 20 (Yoshi Egg).
+
 ### Keep sprites loaded off-screen
 | Sprite | Setting | What it does |
 |---|---|---|

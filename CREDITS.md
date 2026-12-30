@@ -7,6 +7,7 @@ Yaz0moto is a fork of Pyamoto, which is a fork of Miyamoto!. Everything below cr
 
 ### Pyamoto (Zenith Team)
 * Zenith Team and the Pyamoto contributors - the editor Yaz0moto is based on
+* Swiftshine - Exclude Embedded Resources (the idea and its `course/excludes.txt` format)
 
 Credits inherited from Pyamoto:
 
@@ -16,7 +17,7 @@ Credits inherited from Pyamoto:
 * Grop, Hiccup, Kinnay, MrRean and RoadrunnerWMC - Reggie! Next NSMBU
   
 ### Miyamoto & Miyamoto-Next
-* AboodXD - Lead Coder, Icons & Graphics, Sprite Images & Coding
+* AboodXD - Lead Coder, Icons & Graphics, Sprite Images & Coding, settings split over several bits and the blocks' joined contents
 * Gota7 - Founder, Icons
 * mrbengtsson - Sprite Images & Coding
 * Luminyx1 - Coding

@@ -2458,7 +2458,7 @@ class PreferencesDialog(QtWidgets.QDialog):
             'openrecent': 'recent', 'save': 'save', 'saveas': 'saveas',
             'metainfo': 'info', 'screenshot': 'screenshot', 'preferences': 'settings',
             'exit': 'delete',
-            'undo': 'undo', 'redo': 'redo', 'selectall': 'select', 'deselect': 'deselect',
+            'undo': 'undo', 'redo': 'redo', 'selectall': 'select', 'selectsame': 'select', 'deselect': 'deselect',
             'cut': 'cut', 'copy': 'copy', 'paste': 'paste', 'duplicate': 'copy',
             'raise': 'raise', 'lower': 'lower', 'shiftitems': 'move',
             'mergelocations': 'merge',
@@ -5378,6 +5378,46 @@ class LevelModelsDialog(QtWidgets.QDialog):
         for item in self.list.selectedItems():
             self.files.pop(item.data(Qt.UserRole), None)
         self.refresh()
+
+
+class ExcludeResourcesDialog(QtWidgets.QDialog):
+    """
+    Wii U: which of the actor files the level uses are left out of it when it's saved.
+    excluded() is the list of names chosen.
+    """
+
+    def __init__(self, names, excluded, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('Exclude Embedded Resources')
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
+        self.resize(440, 460)
+
+        layout = QtWidgets.QVBoxLayout(self)
+        info = QtWidgets.QLabel(
+            'A Wii U level carries a copy of every file its actors use, and the game takes those first. '
+            'Ticked files are left out of the level, so the game uses the ones in its <i>actor</i> folder instead. '
+            '<b>Make sure the file is there:</b> without it the level may crash, and a copy that only this '
+            'level has is gone once it\'s saved and closed.')
+        info.setWordWrap(True)
+        layout.addWidget(info)
+
+        self.list = QtWidgets.QListWidget()
+        for name in sorted(set(names) | set(excluded)):
+            item = QtWidgets.QListWidgetItem(name if name in names else '%s (not used by this level)' % name)
+            item.setData(Qt.UserRole, name)
+            item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked if name in excluded else Qt.Unchecked)
+            self.list.addItem(item)
+        layout.addWidget(self.list)
+
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def excluded(self):
+        items = (self.list.item(i) for i in range(self.list.count()))
+        return [item.data(Qt.UserRole) for item in items if item.checkState() == Qt.Checked]
 
 
 class CustomIconDialog(QtWidgets.QDialog):
